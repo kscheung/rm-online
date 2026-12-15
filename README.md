@@ -25,13 +25,55 @@ PSO2 Classic 式 instanced 任務玩法（唔係開放世界），日本動畫�
 攻擊後啱 timing 再攻擊會觸發 JUST ATTACK 傷害加成。
 Boss 弱電屬性。
 
-## 運行
+## 本地開發
 
-`index.html` 係單檔版本（Three.js 已內嵌），唔使 build：
+需要 Node.js 22+。
 
-- 直接用瀏覽器開 `index.html`，或者
-- 開 GitHub Pages（Settings → Pages → Deploy from branch `main` / root），
-  之後去 `https://kscheung.github.io/rm-online/` 玩。
+```bash
+npm install     # 安裝依賴
+npm run dev     # 開發伺服器（Vite，熱更新）
+npm run build   # typecheck + 生產 build，輸出去 dist/
+npm run preview # 預覽 build 結果
+npm run typecheck
+```
+
+## 專案結構
+
+```
+index.html                  入口頁面（markup）
+src/
+  main.ts                   程式入口
+  style.css                 HUD / 介面樣式
+  game/
+    data.ts                 敵人數值、波次、顏色常數
+    util.ts                 共用小工具
+    audio.ts                WebAudio 合成音效
+    scene.ts                Three.js setup、toon material、描邊
+    arena.ts                工廠競技場
+    characters.ts           角色 / 敵人 / Boss 程序建模
+    fx.ts                   粒子、弧光、彈道池等特效
+    state.ts                遊戲狀態、波次流程、開始/結束
+    input.ts                鍵盤 / 滑鼠 / 觸控輸入
+    player.ts               玩家動作、更新、動畫
+    damage.ts               傷害結算
+    enemies.ts              敵人 AI + Boss AI
+    projectiles.ts          彈道 / 衝擊波更新
+    hud.ts                  HUD 更新
+    loop.ts                 鏡頭、波次推進、主迴圈
+.github/workflows/deploy.yml  GitHub Pages 自動部署
+```
+
+模組暫時以 `// @ts-nocheck` 過渡（由單檔 prototype 機械拆分而來），
+型別之後逐步補上。
+
+## 部署
+
+Push 去 `main` 會觸發 GitHub Actions（`.github/workflows/deploy.yml`）：
+`npm ci` → `npm run build` → 部署 `dist/` 去 GitHub Pages。
+
+首次部署如果 Pages 未開，去 repo Settings → Pages，
+Source 揀 **GitHub Actions**。之後每次 push 都會自動更新
+`https://kscheung.github.io/rm-online/`。
 
 ## 狀態
 

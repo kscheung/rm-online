@@ -1,0 +1,71 @@
+// @ts-nocheck
+// 由單檔 prototype 機械拆分而來，行為與原版一致；型別逐步補上。
+import { ARENA, barrels, obstacles } from './arena';
+import { damageBarrel, damageEnemy, damagePlayer } from './damage';
+import { projectiles, spawnParticles, wavesFx } from './fx';
+import { P, enemies } from './state';
+import { clamp, lerp } from './util';
+
+/* ================= PROJECTILES / WAVES FX ================= */
+export function updateProjectiles(dt){
+  projectiles.forEach(function(p){
+    if(!p.alive)return;
+    p.life-=dt;if(p.life<=0){p.alive=false;p.grp.visible=false;return}
+    if(p.homing&&p.target&&p.target.alive){
+      var tx=p.target.x-p.x,ty=p.target.y+p.target.height*.55-p.y,tz=p.target.z-p.z;
+      var tl=Math.hypot(tx,ty,tz)||1,sp=Math.hypot(p.vx,p.vy,p.vz);
+      var k=Math.min(1,p.homing*dt);
+      p.vx=lerp(p.vx,tx/tl*sp,k);p.vy=lerp(p.vy,ty/tl*sp,k);p.vz=lerp(p.vz,tz/tl*sp,k);
+    }
+    if(p.kind==="ice")p.vy-=2.2*dt;
+    p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;
+    p.grp.position.set(p.x,p.y,p.z);
+    p.grp.lookAt(p.x+p.vx,p.y+p.vy,p.z+p.vz);
+    if(p.kind==="ice")p.spike.rotation.x=Math.PI/2;
+    if(Math.random()<.75)spawnParticles(p.x,p.y,p.z,1,p.friendly?0x7dd7ff:0xff9db1,0.4,.28,.85,0,0);
+    /* arena bounds / floor / obstacles */
+    if(p.y<.12||Math.abs(p.x)>ARENA+1.5||Math.abs(p.z)>ARENA+1.5){
+      spawnParticles(p.x,Math.max(.3,p.y),p.z,8,0xffc21e,3.5,.35,1,6,2);
+      p.alive=false;p.grp.visible=false;return}
+    for(var oi=0;oi<obstacles.length;oi++){var o=obstacles[oi];
+      if(p.y<o.h&&Math.hypot(p.x-o.x,p.z-o.z)<o.r*.82){
+        spawnParticles(p.x,p.y,p.z,10,0xffc21e,4,.4,1,6,2);
+        p.alive=false;p.grp.visible=false;return}}
+    if(p.friendly){
+      for(var bi=0;bi<barrels.length;bi++){var b=barrels[bi];
+        if(b.alive&&p.y<2.2&&Math.hypot(p.x-b.x,p.z-b.z)<b.r+p.r){
+          damageBarrel(b,p.dmg);if(!p.pierce){p.alive=false;p.grp.visible=false}return}}
+      for(var ei=0;ei<enemies.length;ei++){var e=enemies[ei];
+        if(!e.alive||e.spawnT>0)continue;
+        if(p.hitSet&&p.hitSet[ei])continue;
+        var dx=e.x-p.x,dz=e.z-p.z;
+        if(Math.hypot(dx,dz)<e.r+p.r&&p.y>e.y-.3&&p.y<e.y+e.height+.4){
+          if(p.slow)e.slowT=Math.max(e.slowT,p.slow);
+          damageEnemy(e,p.dmg,p.kind,p.ja);
+          if(p.pierce){if(p.hitSet)p.hitSet[ei]=true}
+          else{p.alive=false;p.grp.visible=false}
+          return;
+        }}
+    }else{
+      if(Math.hypot(P.x-p.x,P.z-p.z)<.72+p.r*.6&&p.y>P.y-.2&&p.y<P.y+2.5){
+        damagePlayer(p.dmg,p.x-p.vx*.1,p.z-p.vz*.1);
+        p.alive=false;p.grp.visible=false;return}
+    }
+  });
+}
+export function updateShockwaves(dt){
+  wavesFx.forEach(function(w){
+    if(!w.alive)return;
+    w.r+=w.speed*dt;
+    w.mesh.scale.set(w.r,w.r,1);
+    w.mesh.material.opacity=clamp(1-w.r/w.maxR,0,1)*.9;
+    if(w.dmg>0&&!w.hitDone){
+      var d=Math.hypot(P.x-w.x,P.z-w.z);
+      if(Math.abs(d-w.r)<1.05){
+        if(P.y<.65){damagePlayer(w.dmg,w.x,w.z)}
+        w.hitDone=true;
+      }
+    }
+    if(w.r>=w.maxR){w.alive=false;w.mesh.visible=false}
+  });
+}
