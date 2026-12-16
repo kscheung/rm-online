@@ -112,6 +112,9 @@ export function makeArcGeo(inner,outer,segs,start,span){
   return geo;
 }
 export var arcGeoH=makeArcGeo(1.42,2.98,36,-1.25,2.5);
+/* 迴旋斬全圈弧：同水平斬同一條帶（1.42-3.40，高度 1.78），
+   span 2π 成圈，判定半徑 4.4+e.r，弧外緣喺判定之內 */
+export var arcGeoSpin=makeArcGeo(1.42,3.4,56,0,Math.PI*2);
 export var arcGeoV=makeArcGeo(1.32,3.02,28,-.95,1.9);
 export var arcs=[];
 for(var ai=0;ai<4;ai++){
@@ -134,11 +137,11 @@ export function placeArc(a){
 }
 export function spawnArc(x,y,z,ry,stage){
   var a=arcs[arcCursor];arcCursor=(arcCursor+1)%arcs.length;
-  a.mesh.geometry=stage===2?arcGeoV:arcGeoH;
+  a.mesh.geometry=stage===3?arcGeoSpin:stage===2?arcGeoV:arcGeoH;
   a.ry=ry;a.stage=stage;
   placeArc(a);
   a.mesh.rotation.set(stage===2?0:-Math.PI/2,ry-Math.PI/2,stage===2?.12:0);
-  a.mesh.material.color.setHex(stage===2?0xb6ff5e:0x51ff8a);
+  a.mesh.material.color.setHex(stage===3?0x8dffb0:stage===2?0xb6ff5e:0x51ff8a);
   a.mesh.visible=true;a.life=.34;a.max=.34;
 }
 export function updateArcs(dt){arcs.forEach(function(a){if(a.life>0){a.life-=dt;

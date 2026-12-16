@@ -18,18 +18,18 @@
     <div class="name">HUNTER <b>X-TYPE</b> ・ 藍色裝甲獵人</div>
     <div class="barwrap"><span class="barlabel">HP</span><div class="bar"><div class="fill" id="hpfill"></div><div class="segs"></div></div><span class="barnum" id="hpnum">100/100</span></div>
     <div class="barwrap"><span class="barlabel">WE</span><div class="bar"><div class="fill" id="wefill"></div><div class="segs"></div></div><span class="barnum" id="wenum">100/100</span></div>
-    <div id="subtank">SUB TANK <span id="tanks"></span> <span class="key">[R] 回復</span></div>
+    <div id="subtank">SUB TANK <span id="tanks"></span> <span class="key">[R] 回復</span> ・ 道具快捷格 <span class="key">[6-0]</span>（大廳背包安排）</div>
   </div></div>
 
   <div id="mission" class="panel"><div>
     <div class="wave" id="waveLabel">WAVE 1 / 3</div>
-    <div class="sub">殘敵 <b id="remainNum">0</b> ・ 擊破 <span id="killNum">0</span> ・ <span id="timerNum">00:00</span></div>
+    <div class="sub"><span id="remainLabel">殘敵</span> <b id="remainNum">0</b> ・ <span id="killLabel">擊破</span> <span id="killNum">0</span> ・ <span id="timerNum">00:00</span></div>
   </div></div>
 
   <div id="bossbar" class="panel hidden"><div>
     <div class="bname">MAVERICK <span>「冰原企鵝・GLACIER PENGUIN」</span></div>
     <div class="bar"><div class="fill" id="bossfill"></div><div class="segs"></div></div>
-    <div class="weak">⚡ 弱點：電屬性 [2] 連鎖閃電</div>
+    <div class="weak">⚡ 弱點：電屬性技能「連鎖閃電」（手炮 palette 技能格）</div>
   </div></div>
 
   <div id="topbtns">
@@ -55,24 +55,24 @@
 
   <div id="hint" class="panel"><div>
     <b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E / ←→</b> 轉鏡頭<br>
-    <b>左鍵長按</b> 蓄力炮 ・ <b>右鍵/F</b> 光劍 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳<br>
-    <b>1</b> 冰散射 ・ <b>2</b> 電連鎖 ・ <b>R</b> 回復 ・ <b>P</b> 暫停
+    <b>左鍵</b> 普攻（手炮長按蓄力 / 光劍三段）・ <b>Tab/Z/滾輪</b> 切換武器 palette<br>
+    <b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> Sub Tank
   </div></div>
 
+  <button id="interactPrompt" class="panel hidden"></button>
   <div id="camHint" class="panel hidden"><div>🖱 <b>按住滑鼠拖動</b>轉鏡頭 ・ 或用 <b>Q / E</b>、<b>方向鍵</b></div></div>
 
-  <div id="palette">
-    <button class="slot" id="slotIce"><span class="kbd">1</span><div><div class="ic">❄</div><div class="nm">冰結散射</div><div class="cost">WE 25 ・ 減速</div></div></button>
-    <button class="slot" id="slotElec"><span class="kbd">2</span><div><div class="ic">⚡</div><div class="nm">連鎖閃電</div><div class="cost">WE 35 ・ 弱點特效</div></div></button>
-  </div>
+  <div id="paletteBar"></div>
 </div>
 
 <div id="touch">
   <div id="joy"><div id="joystick"></div></div>
-  <button class="tbtn" id="tFire">炮<br><small>長按蓄力</small></button>
-  <button class="tbtn" id="tSaber">光劍</button>
+  <button class="tbtn" id="tFire">攻擊<br><small>手炮長按蓄力</small></button>
+  <button class="tbtn" id="tSkill">技能1</button>
   <button class="tbtn" id="tDash">Dash</button>
   <button class="tbtn" id="tJump">跳</button>
+  <button class="tbtn" id="tSwitch">切換<br><small>武器</small></button>
+  <button class="tbtn hidden" id="tInteract">互動</button>
 </div>
 
 <div class="overlay" id="titleScr">
@@ -80,17 +80,19 @@
     <div class="kicker">MAVERICK HUNTERS ・ 緊急任務</div>
     <h1>冰原工廠<br><span class="y">討伐作戰</span></h1>
     <div class="sub">PSO2 Classic 式任務副本 × 洛克人 X 主題單人戰鬥 Prototype。<br>
-    清除 <b style="color:#ffd83d">3 波</b> 感染機械體，討伐大型 Maverick「冰原企鵝」！</div>
+    先入獵人總部大廳接任務，再清除 <b style="color:#ffd83d">3 波</b> 感染機械體，討伐大型 Maverick「冰原企鵝」，掉裝備同技能返大廳換裝、配 palette 再出擊！</div>
     <div class="controls">
       <div><span>移動 / 鏡頭</span><b>WASD + 拖動滑鼠 / Q·E</b></div>
-      <div><span>Buster 炮（長按蓄力 2 級）</span><b>左鍵</b></div>
-      <div><span>Z-Saber 三段連擊</span><b>右鍵 / F</b></div>
+      <div><span>普通攻擊（手炮長按蓄力 / 光劍三段）</span><b>左鍵</b></div>
+      <div><span>切換武器 palette（預裝 3 組）</span><b>Tab / Z / 滾輪</b></div>
+      <div><span>技能格 1/2/3（右鍵/F = 技能 1）</span><b>1 / 2 / 3</b></div>
+      <div><span>道具快捷格（大廳背包安排）</span><b>6 / 7 / 8 / 9 / 0</b></div>
       <div><span>Dash 閃避（無敵幀）/ 跳</span><b>Shift / Space</b></div>
-      <div><span>特殊武器 冰・電</span><b>1 / 2</b></div>
+      <div><span>大廳互動（接任務 / 換裝 / palette 設定）</span><b>行近㩒 E</b></div>
       <div><span>Sub Tank 回復</span><b>R</b></div>
     </div>
     <div class="sub" style="font-size:12.5px">💡 攻擊後啱 Timing 再攻擊觸發 <b style="color:#ffd83d">JUST ATTACK</b>，傷害 ×1.5＋回能。普通攻擊命中回復 Weapon Energy。手機可用虛擬搖桿＋按鈕遊玩。</div>
-    <button class="bigbtn" id="startBtn">▶ 出擊 SORTIE</button>
+    <button class="bigbtn" id="startBtn">▶ 入獵人總部 ENTER HQ</button>
     <div class="fineprint">非官方同人 Prototype，角色與敵人均為程式生成嘅原創低多邊形模型，冇使用任何官方素材。點擊出擊後會嘗試鎖定滑鼠控制鏡頭；如果瀏覽器唔容許鎖定，按住滑鼠拖動（或 Q/E、方向鍵）一樣可以轉鏡頭。Esc / P 暫停。</div>
   </div>
 </div>
@@ -101,6 +103,7 @@
     <h1 style="font-size:36px">作戰暫停</h1>
     <button class="bigbtn" id="resumeBtn">▶ 繼續作戰</button>
     <button class="ghostbtn" id="restartBtn1">↻ 重新開始任務</button>
+    <button class="ghostbtn" id="pauseLobbyBtn">🏠 放棄任務，返大廳</button>
   </div>
 </div>
 
@@ -115,7 +118,86 @@
       <div class="st"><div class="v" id="stJA">0</div><div class="l">JUST ATTACK</div></div>
       <div class="st"><div class="v" id="stRank">S</div><div class="l">評價 RANK</div></div>
     </div>
-    <button class="bigbtn" id="againBtn">↻ 再戰一場</button>
+    <div class="lo-sec" style="margin-top:14px">🎁 本次掉落 DROPS</div>
+    <div id="dropList"></div>
+    <div class="fineprint" id="rankFormula"></div>
+    <button class="bigbtn" id="endLobbyBtn">🏠 返大廳換裝</button>
+    <button class="ghostbtn" id="againBtn">↻ 直接再出擊</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="questScr">
+  <div class="card" style="max-width:540px">
+    <div class="kicker">QUEST COUNTER ・ 任務櫃台</div>
+    <div id="questListView">
+      <h1 style="font-size:36px">任務<span class="y">列表</span></h1>
+      <div id="questList" class="scroll-list"></div>
+      <div class="sub" id="questStats" style="font-size:12.5px"></div>
+      <button class="ghostbtn" id="questCancelBtn">離開櫃台</button>
+    </div>
+    <div id="questDetailView" class="hidden">
+      <h1 style="font-size:36px" id="questDetailName"></h1>
+      <div class="sub" id="questDetailDesc"></div>
+      <div class="sub" id="questReward"></div>
+      <div class="sub" id="questWeapon" style="font-size:12.5px"></div>
+      <div class="sub" id="questDetailMeta" style="font-size:12.5px"></div>
+      <button class="bigbtn" id="questGoBtn">▶ 出擊 SORTIE</button>
+      <button class="ghostbtn" id="questBackBtn">↩ 返回任務列表</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="loadoutScr">
+  <div class="card bp-card">
+    <div class="bp-head">
+      <div class="bp-head-title">
+        <div class="kicker">CHARACTER / BACKPACK</div>
+        <h1>角色<span class="y">裝備</span> ・ 背包</h1>
+      </div>
+      <div class="bp-stats" id="loStats"></div>
+    </div>
+    <div class="lo-pagetabs" id="loPageTabs">
+      <button class="lo-pagetab" data-lopage="bag">🎒 背包・裝備</button>
+      <button class="lo-pagetab" data-lopage="palette">⚔ 武器 Palette・快捷格</button>
+    </div>
+    <div class="bp-layout">
+      <div class="bp-char">
+        <div class="bp-panel-title">角色 HUNTER</div>
+        <div class="bp-char-grid">
+          <div class="bp-char-col" id="bpCharLeft"></div>
+          <div class="bp-preview-wrap"><canvas id="bpPreview" width="260" height="340"></canvas></div>
+          <div class="bp-char-col" id="bpCharRight"></div>
+        </div>
+        <div class="bp-char-note">已裝備唔佔背包格；㩒裝備格睇詳情 / 卸下</div>
+      </div>
+      <div class="bp-page" id="loPageBag">
+        <div class="bp-bag">
+          <div class="bp-bag-head">
+            <span class="bp-panel-title">背包 BACKPACK</span>
+            <span class="bp-cap" id="bpCap"></span>
+            <button class="bp-sort" id="bpSortBtn">整理</button>
+          </div>
+          <div class="bp-bag-main">
+            <div class="bp-gridwrap"><div class="bp-grid" id="bpGrid"></div></div>
+            <div class="bp-tabs" id="bpTabs"></div>
+          </div>
+        </div>
+      </div>
+      <div class="bp-page hidden" id="loPagePalette">
+        <div class="pal-setup">
+          <div class="bp-panel-title">武器 PALETTE 設定 ・ 技能配格 ・ 道具快捷格 SUBPALETTE</div>
+          <div class="pal-setup-note">㩒格揀嘢：每組 palette 預裝一件武器 + 3 格技能（技能要同武器種類相容）；subpalette 安排補品去快捷鍵 6-0。戰鬥中 Tab/Z/滾輪切換 palette，1/2/3 放技能，6-0 用道具。</div>
+          <div id="palSetupRows"></div>
+          <div id="subSetupRow"></div>
+        </div>
+      </div>
+      <div class="bp-detail" id="bpDetail"></div>
+    </div>
+    <div class="fineprint" id="loSaveNote"></div>
+    <div class="bp-actions">
+      <button class="bigbtn" id="loadoutCloseBtn">✔ 完成返大廳</button>
+      <button class="ghostbtn" id="resetSaveBtn">重置存檔</button>
+    </div>
   </div>
 </div>
 

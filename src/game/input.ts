@@ -1,27 +1,44 @@
 // @ts-nocheck
 // 由單檔 prototype 機械拆分而來，行為與原版一致；型別逐步補上。
 import { audioInit, toggleMute } from './audio';
-import { beginCharge, releaseCharge, tryDash, tryElec, tryHeal, tryIce, tryJump, trySaber } from './player';
+import { closePanels, tryInteract } from './lobby';
+import { normalAttackDown, normalAttackUp, tryDash, tryHeal, tryJump, tryPaletteIndex, trySkill, trySwitchPalette, useSubpalette } from './player';
 import { renderer } from './scene';
-import { G, enableDragMode, lockPointer, pauseGame, resumeGame, showCamHint, startGame } from './state';
+import { G, enableDragMode, enterLobby, lockPointer, pauseGame, resumeGame, showCamHint, startQuest } from './state';
 import { $, clamp } from './util';
 
 /* ================= INPUT ================= */
 export var keys={},mouseDown=false;
 export var joyVec={x:0,y:0};
 addEventListener("keydown",function(e){
-  if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].indexOf(e.code)>=0)e.preventDefault();
+  if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Tab"].indexOf(e.code)>=0)e.preventDefault();
   if(e.repeat)return;keys[e.code]=true;audioInit();
-  if(G.mode==="title"&&(e.code==="Enter"||e.code==="Space")){startGame();return}
-  if(G.mode==="over"&&e.code==="Enter"){startGame();return}
+  if(G.mode==="title"&&(e.code==="Enter"||e.code==="Space")){enterLobby();return}
+  if(G.mode==="over"&&e.code==="Enter"){enterLobby();return}
+  if(e.code==="Escape"&&G.uiOpen){closePanels();return}
   if(e.code==="KeyP"||e.code==="Escape"){if(G.mode==="playing")pauseGame();else if(G.mode==="paused")resumeGame();return}
+  if(G.mode==="lobby"&&!G.uiOpen){
+    if(e.code==="KeyE"||e.code==="Enter"){tryInteract();return}
+    if(e.code==="Space")tryJump();
+    if(e.code==="ShiftLeft"||e.code==="ShiftRight")tryDash();
+    if(e.code==="Tab"||e.code==="KeyZ")trySwitchPalette(1);
+    return;
+  }
   if(G.mode!=="playing")return;
   if(e.code==="Space")tryJump();
   if(e.code==="ShiftLeft"||e.code==="ShiftRight")tryDash();
-  if(e.code==="KeyF")trySaber();
-  if(e.code==="Digit1")tryIce();
-  if(e.code==="Digit2")tryElec();
+  if(e.code==="Tab"||e.code==="KeyZ")trySwitchPalette(1);
+  if(e.code==="KeyF")trySkill(0); /* 右鍵/F = 技能格 1 */
+  if(e.code==="Digit1")trySkill(0);
+  if(e.code==="Digit2")trySkill(1);
+  if(e.code==="Digit3")trySkill(2);
+  if(e.code==="Digit6")useSubpalette(0);
+  if(e.code==="Digit7")useSubpalette(1);
+  if(e.code==="Digit8")useSubpalette(2);
+  if(e.code==="Digit9")useSubpalette(3);
+  if(e.code==="Digit0")useSubpalette(4);
   if(e.code==="KeyR")tryHeal();
+  if(e.code==="KeyT")useSubpalette(0); /* T 保留做 subpalette 第一格別名 */
   if(e.code==="KeyM")toggleMute();
 });
 addEventListener("keyup",function(e){keys[e.code]=false});
@@ -45,19 +62,28 @@ document.addEventListener("pointerlockerror",function(){enableDragMode()});
 export var mouseDragging=false,lastPX=0,lastPY=0;
 renderer.domElement.addEventListener("mousedown",function(e){
   audioInit();
+  if(G.mode==="lobby"&&!G.uiOpen){
+    mouseDragging=true;lastPX=e.clientX;lastPY=e.clientY;return;
+  }
   if(G.mode!=="playing")return;
   mouseDragging=true;lastPX=e.clientX;lastPY=e.clientY;
   /* retry the lock at most once in a while (e.g. keyboard-started game,
      or Chrome's post-Esc cooldown has passed); drag works regardless */
   if(!document.pointerLockElement&&!document.body.classList.contains("touch")
      &&performance.now()-G.lastLockTry>1600)lockPointer();
-  if(e.button===0)beginCharge();
-  if(e.button===2)trySaber();
+  if(e.button===0)normalAttackDown();
+  if(e.button===2)trySkill(0);
 });
-addEventListener("mouseup",function(e){mouseDragging=false;if(e.button===0)releaseCharge()});
+addEventListener("mouseup",function(e){mouseDragging=false;if(e.button===0)normalAttackUp()});
 addEventListener("contextmenu",function(e){e.preventDefault()});
+/* 滑鼠滾輪切換武器 palette */
+addEventListener("wheel",function(e){
+  if(G.mode!=="playing"&&G.mode!=="lobby")return;
+  if(G.uiOpen)return;
+  trySwitchPalette(e.deltaY>0?1:-1);
+},{passive:true});
 addEventListener("mousemove",function(e){
-  if(G.mode!=="playing")return;
+  if(G.mode!=="playing"&&G.mode!=="lobby")return;
   if(document.pointerLockElement){
     G.camYaw-=e.movementX*.0026;G.camPitch=clamp(G.camPitch+e.movementY*.0022,-.25,1.05);
   }else if(mouseDragging){
@@ -71,12 +97,12 @@ addEventListener("mousemove",function(e){
    the virtual joystick or a fire button is held with another finger */
 export var camDragId=null,camDragX=0,camDragY=0;
 renderer.domElement.addEventListener("pointerdown",function(e){
-  if(e.pointerType==="mouse"||G.mode!=="playing")return;
+  if(e.pointerType==="mouse"||(G.mode!=="playing"&&G.mode!=="lobby"))return;
   camDragId=e.pointerId;camDragX=e.clientX;camDragY=e.clientY;
   try{renderer.domElement.setPointerCapture(e.pointerId)}catch(err){}
 });
 addEventListener("pointermove",function(e){
-  if(camDragId===null||e.pointerId!==camDragId||G.mode!=="playing")return;
+  if(camDragId===null||e.pointerId!==camDragId||(G.mode!=="playing"&&G.mode!=="lobby"))return;
   G.camYaw-=(e.clientX-camDragX)*.0065;
   G.camPitch=clamp(G.camPitch+(e.clientY-camDragY)*.0055,-.25,1.05);
   camDragX=e.clientX;camDragY=e.clientY;
@@ -108,20 +134,33 @@ export function updateKeyboardCamera(dt){
   function joyEnd(e){if(e.pointerId===joyId){joyId=null;joyVec.x=joyVec.y=0;stick.style.transform=""}}
   joy.addEventListener("pointerup",joyEnd);joy.addEventListener("pointercancel",joyEnd);
   function bindBtn(id,down,up){var b=$(id);
-    b.addEventListener("pointerdown",function(e){e.preventDefault();audioInit();if(G.mode==="playing")down()});
+    b.addEventListener("pointerdown",function(e){e.preventDefault();audioInit();if(G.mode==="playing"||G.mode==="lobby")down()});
     if(up)b.addEventListener("pointerup",function(e){e.preventDefault();up()});
     b.addEventListener("pointercancel",function(){if(up)up()});}
-  bindBtn("tFire",beginCharge,releaseCharge);
-  bindBtn("tSaber",trySaber);
+  bindBtn("tFire",normalAttackDown,normalAttackUp);
+  bindBtn("tSkill",function(){trySkill(0)});
   bindBtn("tDash",tryDash);
   bindBtn("tJump",tryJump);
+  bindBtn("tSwitch",function(){trySwitchPalette(1)});
 })();
-$("startBtn").addEventListener("click",startGame);
-$("againBtn").addEventListener("click",startGame);
+$("startBtn").addEventListener("click",enterLobby);
+$("againBtn").addEventListener("click",startQuest);
+$("endLobbyBtn").addEventListener("click",enterLobby);
 $("resumeBtn").addEventListener("click",resumeGame);
-$("restartBtn1").addEventListener("click",startGame);
+$("restartBtn1").addEventListener("click",startQuest);
+$("pauseLobbyBtn").addEventListener("click",enterLobby);
 $("pauseBtn").addEventListener("click",function(){if(G.mode==="playing")pauseGame()});
 $("muteBtn").addEventListener("click",function(){audioInit();toggleMute()});
-$("slotIce").addEventListener("click",function(){audioInit();if(G.mode==="playing")tryIce()});
-$("slotElec").addEventListener("click",function(){audioInit();if(G.mode==="playing")tryElec()});
+/* palette bar 掣委派：技能格 / subpalette / palette 組指示 */
+$("paletteBar").addEventListener("click",function(e){
+  var t=e.target.closest?e.target.closest("[data-skill],[data-sub],[data-palette]"):null;
+  if(!t)return;
+  audioInit();
+  if(t.hasAttribute("data-skill")&&G.mode==="playing")
+    trySkill(parseInt(t.getAttribute("data-skill"),10));
+  else if(t.hasAttribute("data-sub")&&G.mode==="playing")
+    useSubpalette(parseInt(t.getAttribute("data-sub"),10));
+  else if(t.hasAttribute("data-palette"))
+    tryPaletteIndex(parseInt(t.getAttribute("data-palette"),10));
+});
 

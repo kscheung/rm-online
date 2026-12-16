@@ -6,10 +6,17 @@ import { updateEnemy } from './enemies';
 import { showBanner, spawnDmgNum, updateArcs, updateBeams, updateBolts, updateDmgNums, updateGhosts, updateParticles } from './fx';
 import { frameHUD, updateHUD } from './hud';
 import { updateKeyboardCamera } from './input';
+import { bindLobbyUI, openLoadout, renderLoadout, updateInteract, updatePickups } from './lobby';
 import { animateHero, updateLock, updatePlayer } from './player';
 import { updateProjectiles, updateShockwaves } from './projectiles';
 import { camera, renderer, scene } from './scene';
-import { G, P, endGame, enemies, hero, pruneEnemies, spawnEnemy, startWave } from './state';
+import { G, P, applyEquipment, currentQuest, endGame, enemies, enterLobby, hero, pruneEnemies, spawnEnemy, startQuest, startWave } from './state';
+import { EQUIPMENT_CATALOG } from './equipment';
+import { SKILL_CATALOG } from './skills';
+import { QUESTS } from './quests';
+import { SAVE, consumeItem, currentPalette, currentWeaponItem, equipInstance, grantItem, setPaletteSkill, setPaletteWeapon, setSubpalette, skillUnlocked, switchPalette, unequipSlot } from './save';
+import { trySkill, trySwitchPalette, useSubpalette } from './player';
+import { damageEnemy, damagePlayer } from './damage';
 import { $, REDUCED, clamp, lerp, rand } from './util';
 
 /* ================= CAMERA / WAVE FLOW / LOOP ================= */
@@ -58,19 +65,20 @@ export function updateWaves(dt){
     return;
   }
   var alive=enemies.some(function(e){return e.alive});
-  if(G.wave===4&&!G.bossSpawned){
+  var quest=currentQuest(),bossWave=quest.waves.length+1;
+  if(G.wave===bossWave&&!G.bossSpawned){
     G.betweenTimer-=dt;
     if(G.betweenTimer<=0){
       G.bossSpawned=true;
-      var boss=spawnEnemy("boss",0,-17);boss.ry=0;
+      var boss=spawnEnemy(quest.boss.type,0,-17);boss.ry=0;
       $("bossbar").classList.remove("hidden");
-      showBanner("冰原企鵝","GLACIER PENGUIN — 弱點：電屬性 ⚡",true,2100);
+      showBanner(quest.boss.name,quest.boss.sub,true,2100);
       G.shake=Math.max(G.shake,.45);SFX.boom(false);
       updateHUD();
     }
     return;
   }
-  if(!alive&&G.mode==="playing"&&G.wave>=1&&G.wave<4){
+  if(!alive&&G.mode==="playing"&&G.wave>=1&&G.wave<bossWave){
     G.clearT=(G.clearT||0)+dt;
     if(G.clearT>1.7){
       G.clearT=0;
@@ -100,6 +108,10 @@ export function loop(now){
       updateWaves(dt);
       updateLock();
       frameHUD(dt);
+    }else if(G.mode==="lobby"){
+      if(!G.uiOpen){updateKeyboardCamera(dt);updatePlayer(dt)}
+      updateInteract();
+      frameHUD(dt);
     }else if(G.mode==="ending"){
       G.time+=dt;
       if(P.dead){hero.grp.rotation.x=lerp(hero.grp.rotation.x,-Math.PI/2.3,dt*3);
@@ -108,6 +120,7 @@ export function loop(now){
       G.endTimer-=rawDt;
       if(G.endTimer<=0)endGame(G.victory);
     }
+    updatePickups(dt);
     updateParticles(dt);updateGhosts(dt);updateArcs(dt);updateBolts(dt);updateBeams(dt);
     updateDmgNums(rawDt);
     updateCamera(rawDt);
@@ -119,9 +132,23 @@ export function loop(now){
 }
 
 export function initGame(){
+  bindLobbyUI();
   spawnBarrels();
   hero.grp.position.set(0,0,6);
   camera.position.set(6,3,13);
   updateHUD(true);
   requestAnimationFrame(loop);
 }
+
+/* headless 驗證用 hooks：俾自動測試驅動完整循環，唔影響玩法 */
+window.__RM_TEST__={G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_CATALOG,
+  SKILL_CATALOG:SKILL_CATALOG,currentPalette:currentPalette,
+  currentWeaponItem:currentWeaponItem,switchPalette:switchPalette,
+  trySwitchPalette:trySwitchPalette,trySkill:trySkill,useSubpalette:useSubpalette,
+  setPaletteWeapon:setPaletteWeapon,setPaletteSkill:setPaletteSkill,
+  setSubpalette:setSubpalette,skillUnlocked:skillUnlocked,
+  enterLobby:enterLobby,startQuest:startQuest,currentQuest:currentQuest,
+  applyEquipment:applyEquipment,damageEnemy:damageEnemy,damagePlayer:damagePlayer,
+  grantItem:grantItem,consumeItem:consumeItem,equipInstance:equipInstance,
+  unequipSlot:unequipSlot,openLoadout:openLoadout,renderLoadout:renderLoadout,
+  enemies:function(){return enemies}};

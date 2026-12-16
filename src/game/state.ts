@@ -1,19 +1,23 @@
 // @ts-nocheck
 // 由單檔 prototype 機械拆分而來，行為與原版一致；型別逐步補上。
-import { spawnBarrels } from './arena';
+import { barrels, spawnBarrels } from './arena';
 import { SFX, audioInit } from './audio';
 import { buildBoss, buildFlyer, buildHeavy, buildHunter, buildMelee } from './characters';
-import { ENEMY_DEF, WAVES } from './data';
+import { ENEMY_DEF } from './data';
+import { QUESTS, QUEST_BY_ID, questUnlocked } from './quests';
 import { projectiles, showBanner, spawnBeam, spawnParticles, telegraph, wavesFx } from './fx';
 import { updateHUD } from './hud';
+import { clearPickups, setLobbyVisible } from './lobby';
+import { SAVE, derivedStats, persistSave } from './save';
 import { OUTLINE_MAT, renderer, scene } from './scene';
-import { $, fmtTime, rand } from './util';
+import { $, clamp, fmtTime, rand } from './util';
 
 /* ================= GAME STATE ================= */
 export var hero=buildHunter();scene.add(hero.grp);
 export var heroMats=collectMats(hero.grp);
 export var G={
-  mode:"title", /* title | playing | paused | ending | over */
+  mode:"title", /* title | lobby | playing | paused | ending | over */
+  drops:[],uiOpen:null,area:"lobby",questId:QUESTS[0].id,
   time:0,kills:0,jaCount:0,wave:0,shake:0,hitstop:0,
   spawnQueue:[],spawnTimer:0,betweenTimer:0,bossSpawned:false,endTimer:0,victory:false,
   camYaw:0,camPitch:.32,lockTarget:null,lastAttackAt:-9,dragMode:false,lastLockTry:0
@@ -22,7 +26,7 @@ export var P={
   x:0,y:0,z:14,vx:0,vy:0,vz:0,ry:Math.PI,hp:100,maxHp:100,we:100,maxWe:100,tanks:2,
   grounded:true,dashT:0,dashCd:0,dashDx:0,dashDz:0,airDashed:false,iframes:0,hurtT:0,
   charging:false,chargeT:0,chargeLv:0,chargePinged:0,saberStage:0,saberT:0,saberCd:0,attackAnimT:0,
-  runPhase:0,dead:false,healT:0
+  runPhase:0,dead:false,healT:0,def:0,atkMult:1,speedMult:1,dashCdMult:1
 };
 export var enemies=[];
 export function collectMats(grp){var mats=[];grp.traverse(function(m){if(m.isMesh&&m.material&&m.material.emissive&&m.material!==OUTLINE_MAT)mats.push(m.material)});return mats}
@@ -42,26 +46,65 @@ export function spawnEnemy(type,x,z){
   return e;
 }
 export function clearEnemies(){enemies.forEach(function(e){scene.remove(e.grp)});enemies=[];G.lockTarget=null}
+/* 而家打緊邊個任務（定義喺 quests.ts registry） */
+export function currentQuest(){return QUEST_BY_ID[G.questId]||QUESTS[0]}
 export function startWave(n){
+  var quest=currentQuest();
   G.wave=n;
-  if(n<=3){
-    G.spawnQueue=WAVES[n-1].slice();G.spawnTimer=.4;
-    showBanner("WAVE "+n,n===1?"MISSION START — 敵機接近中！":n===2?"增援接近 — 重炮台出現！":"最終波 — 全力迎擊！",false,1800);
-    $("waveLabel").textContent="WAVE "+n+" / 3";
+  if(n<=quest.waves.length){
+    G.spawnQueue=quest.waves[n-1].slice();G.spawnTimer=.4;
+    showBanner("WAVE "+n,quest.waveBanners[n-1]||"敵機接近中！",false,1800);
+    $("waveLabel").textContent="WAVE "+n+" / "+quest.waves.length;
   }else{
     G.spawnQueue=[];G.betweenTimer=2.4;G.bossSpawned=false;
-    showBanner("⚠ WARNING ⚠","大型 MAVERICK 接近中",true,2300);
+    showBanner("⚠ WARNING ⚠",quest.boss.warningSub,true,2300);
     SFX.warn();G.shake=Math.max(G.shake,.35);
     $("waveLabel").textContent="BOSS BATTLE";
     $("speedlines").style.opacity=.5;setTimeout(function(){$("speedlines").style.opacity=0},900);
   }
+}
+export function applyEquipment(full){
+  var st=derivedStats();
+  var hpRatio=P.maxHp?P.hp/P.maxHp:1,weRatio=P.maxWe?P.we/P.maxWe:1;
+  P.maxHp=st.maxHp;P.maxWe=st.maxWe;P.def=st.def;
+  P.atkMult=st.atkMult;P.speedMult=st.speedMult;P.dashCdMult=st.dashCdMult;
+  P.hp=full?P.maxHp:clamp(Math.round(P.maxHp*hpRatio),1,P.maxHp);
+  P.we=full?P.maxWe:clamp(P.maxWe*weRatio,0,P.maxWe);
+  updateHUD(true);
+}
+export function enterLobby(){
+  audioInit();clearEnemies();clearPickups();
+  projectiles.forEach(function(p){p.alive=false;p.grp.visible=false});
+  wavesFx.forEach(function(w){w.alive=false;w.mesh.visible=false});
+  telegraph.visible=false;
+  barrels.forEach(function(b){scene.remove(b.grp);b.alive=false});
+  setLobbyVisible(true);G.area="lobby";G.mode="lobby";G.uiOpen=null;
+  document.body.classList.add("playing");document.body.classList.add("lobby");showCamHint(false);
+  if(document.pointerLockElement)document.exitPointerLock();
+  P.x=0;P.y=0;P.z=4;P.vx=P.vy=P.vz=0;P.ry=Math.PI;P.tanks=2;
+  P.charging=false;P.chargeT=0;P.saberStage=0;P.saberCd=0;P.dashCd=0;
+  P.iframes=0;P.dead=false;P.hurtT=0;P.healT=0;
+  G.camYaw=0;G.camPitch=.3;G.shake=0;G.hitstop=0;G.lockTarget=null;
+  hero.grp.visible=true;hero.grp.rotation.set(0,P.ry,0);
+  hero.grp.position.set(P.x,0,P.z);
+  applyEquipment(true);
+  ["titleScr","endScr","pauseScr","questScr","loadoutScr"].forEach(function(id){
+    $(id).classList.add("hidden")});
+  $("hud").classList.remove("hidden");
+  $("bossbar").classList.add("hidden");
+  $("waveLabel").textContent="獵人總部 HUNTER HQ";
+  $("remainLabel").textContent="任務";$("killLabel").textContent="已完成";
+  $("remainNum").textContent="—";$("timerNum").textContent="--:--";
+  $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E</b> 轉鏡頭<br>行近櫃台㩒 <b>E</b> 互動 ・ 中間接任務 ・ 左邊換裝</div>";
+  showBanner("獵人總部","去任務櫃台接任務 ・ 換裝終端換裝",false,2200);
+  updateHUD(true);
 }
 export function resetGame(){
   clearEnemies();
   projectiles.forEach(function(p){p.alive=false;p.grp.visible=false});
   wavesFx.forEach(function(w){w.alive=false;w.mesh.visible=false});
   telegraph.visible=false;
-  P.x=0;P.y=0;P.z=15;P.vx=P.vy=P.vz=0;P.ry=Math.PI;P.hp=P.maxHp;P.we=P.maxWe;P.tanks=2;
+  P.x=0;P.y=0;P.z=15;P.vx=P.vy=P.vz=0;P.ry=Math.PI;P.tanks=2;applyEquipment(true);
   P.charging=false;P.chargeT=0;P.saberStage=0;P.saberCd=0;P.dashCd=0;P.iframes=0;P.dead=false;P.hurtT=0;
   G.time=0;G.kills=0;G.jaCount=0;G.shake=0;G.hitstop=0;G.lastAttackAt=-9;G.bossSpawned=false;
   G.camYaw=0;G.camPitch=.3;
@@ -70,15 +113,29 @@ export function resetGame(){
   $("bossbar").classList.add("hidden");
   updateHUD(true);
 }
-export function startGame(){
-  audioInit();resetGame();
-  G.mode="playing";document.body.classList.add("playing");
+/* startQuest(questId)：櫃台列表揀任務時傳 id；唔傳（再出擊 /
+   重新開始掣）就重打而家嗰個任務。未解鎖任務入唔到。 */
+export function startQuest(questId){
+  if(typeof questId==="string"&&QUEST_BY_ID[questId]){
+    if(!questUnlocked(QUEST_BY_ID[questId],SAVE.questClears))return false;
+    G.questId=questId;
+  }
+  audioInit();setLobbyVisible(false);G.area="quest";G.uiOpen=null;
+  G.drops=[];SAVE.quests++;persistSave();
+  resetGame();
+  G.mode="playing";document.body.classList.add("playing");document.body.classList.remove("lobby");
+  $("remainLabel").textContent="殘敵";$("killLabel").textContent="擊破";
   G.dragMode=false;showCamHint(false);
-  $("titleScr").classList.add("hidden");$("endScr").classList.add("hidden");$("pauseScr").classList.add("hidden");
+  ["titleScr","endScr","pauseScr","questScr","loadoutScr"].forEach(function(id){
+    $(id).classList.add("hidden")});
   $("hud").classList.remove("hidden");
+  $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E / ←→</b> 轉鏡頭<br>"+
+    "<b>左鍵</b> 普攻（手炮長按蓄力 / 光劍三段）・ <b>Tab/Z/滾輪</b> 切換武器 palette<br>"+
+    "<b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> Sub Tank</div>";
   startWave(1);
   lockPointer();
 }
+export var startGame=startQuest;
 /* Camera control must never depend on pointer lock alone: inside an
    embedded iframe the lock request is often refused. Drag-to-look and
    Q/E / arrow keys always work; pointer lock is only an enhancement. */
@@ -110,7 +167,8 @@ export function pauseGame(){
   if(document.pointerLockElement)document.exitPointerLock();
 }
 export function resumeGame(){
-  if(G.mode!=="paused")return;audioInit();G.mode="playing";document.body.classList.add("playing");$("pauseScr").classList.add("hidden");
+  if(G.mode!=="paused")return;audioInit();G.mode="playing";document.body.classList.add("playing");document.body.classList.remove("lobby");
+  $("remainLabel").textContent="殘敵";$("killLabel").textContent="擊破";$("pauseScr").classList.add("hidden");
   if(G.dragMode)showCamHint(true);
   lockPointer();
 }
@@ -119,12 +177,29 @@ export function endGame(victory){
   if(document.pointerLockElement)document.exitPointerLock();
   $("endKicker").textContent=victory?"MISSION COMPLETE":"MISSION FAILED";
   $("endTitle").innerHTML=victory?'討伐<span class="y">成功！</span>':'獵人<span class="y">倒下…</span>';
-  $("endSub").textContent=victory?"冰原企鵝已被擊破，工廠回復和平。特殊武器「冰結散射」已登錄！":"裝甲損毀嚴重，緊急傳送回總部。再調整戰術挑戰一次！";
+  var quest=currentQuest(),rk=quest.rank;
+  $("endSub").textContent=victory?quest.boss.clearSub:"裝甲損毀嚴重，緊急傳送回總部。已取得嘅掉落物保留，返大廳整理再挑戰！";
   $("stTime").textContent=fmtTime(G.time);
   $("stKills").textContent=G.kills;
   $("stJA").textContent=G.jaCount;
-  var rank=!victory?"—":G.time<150&&P.hp>45?"S":G.time<210?"A":G.time<300?"B":"C";
+  var rank=!victory?"—":G.time<rk.sTime&&P.hp>P.maxHp*rk.sHpRatio?"S":G.time<rk.aTime?"A":G.time<rk.bTime?"B":"C";
   $("stRank").textContent=rank;
+  $("rankFormula").textContent=victory
+    ?"評級計法：S = "+fmtTime(rk.sTime).replace(/^0/,"")+" 內 + HP 剩 "+Math.round(rk.sHpRatio*100)+
+      "% 以上 ・ A = "+fmtTime(rk.aTime).replace(/^0/,"")+" 內 ・ B = "+fmtTime(rk.bTime).replace(/^0/,"")+" 內 ・ 其餘 C"
+    :"任務失敗冇評級；已取得嘅掉落物會保留。";
+  if(victory){
+    SAVE.clears++;
+    SAVE.questClears[quest.id]=(SAVE.questClears[quest.id]||0)+1;
+    persistSave();
+  }
+  var agg={};G.drops.forEach(function(d){
+    if(!agg[d.name])agg[d.name]={d:d,n:0};agg[d.name].n++});
+  $("dropList").innerHTML=G.drops.length
+    ?Object.keys(agg).map(function(k){var a=agg[k],d=a.d;
+        return "<div class='drop-row'><span>"+d.icon+" <b>"+d.name+"</b>"+
+          (a.n>1?" x"+a.n:"")+"</span><small>"+d.desc+"</small></div>"}).join("")
+    :"<div class='drop-row'><span>冇掉落物</span><small>小怪有機會掉裝甲部件</small></div>";
   $("endScr").classList.remove("hidden");
   $("bossbar").classList.add("hidden");
 }

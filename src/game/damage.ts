@@ -3,16 +3,20 @@
 import { SFX } from './audio';
 import { screenFlash, showBanner, spawnDmgNum, spawnParticles, spawnShockwave, telegraph } from './fx';
 import { updateHUD } from './hud';
+import { spawnDropFx } from './lobby';
+import { rollConsumableDrop, rollDrop } from './save';
 import { scene } from './scene';
-import { G, P, enemies } from './state';
+import { G, P, currentQuest, enemies } from './state';
 import { $, clamp } from './util';
 
 /* ================= DAMAGE ================= */
 export function damageEnemy(e,dmg,kind,ja){
   if(!e.alive||e.spawnT>0)return;
   var weak=false;
-  if(e.type==="boss"&&kind==="elec"){dmg*=1.8;weak=true}
-  if(kind==="ice"&&e.type==="boss")dmg*=.55;
+  if(kind!=="boom")dmg*=P.atkMult; /* 裝備攻擊加成（爆桶唔計） */
+  var bossDef=currentQuest().boss; /* 弱點 / 抗性倍率嚟自任務定義 */
+  if(e.type==="boss"&&kind===bossDef.weakKind){dmg*=bossDef.weakMult;weak=true}
+  if(e.type==="boss"&&kind===bossDef.resistKind)dmg*=bossDef.resistMult;
   dmg=Math.round(dmg);
   e.hp-=dmg;e.flashT=.12;
   if(kind==="buster"||kind==="saber")P.we=clamp(P.we+(kind==="saber"?2:5),0,P.maxWe);
@@ -23,7 +27,7 @@ export function damageEnemy(e,dmg,kind,ja){
   SFX.hit();
   if(e.hp<=0)killEnemy(e);
   else if(e.type==="boss"&&!e.enraged&&e.hp<e.maxHp*.5){
-    e.enraged=true;showBanner("ENRAGE!!","冰原企鵝狂暴化 — 速度上升！",true,1600);
+    e.enraged=true;showBanner("ENRAGE!!",currentQuest().boss.enrageSub,true,1600);
     SFX.warn();spawnParticles(e.x,3,e.z,60,0xff4757,8,.8,1.4,4,4);G.shake=Math.max(G.shake,.4);
     e.refs.eyeL.material.color.setHex(0xff8800);e.refs.eyeR.material.color.setHex(0xff8800);
   }
@@ -38,6 +42,10 @@ export function killEnemy(e){
   SFX.boom(big);G.shake=Math.max(G.shake,big?.55:.25);screenFlash(big?.4:.15);
   scene.remove(e.grp);
   if(G.lockTarget===e)G.lockTarget=null;
+  var drop=rollDrop(e.type,currentQuest());
+  if(drop){G.drops.push(drop);spawnDropFx(e.x,e.y,e.z,drop)}
+  var cdrop=rollConsumableDrop(e.type,currentQuest());
+  if(cdrop){G.drops.push(cdrop);spawnDropFx(e.x+.9,e.y,e.z+.6,cdrop)}
   if(e.type==="boss"){
     telegraph.visible=false;
     showBanner("MAVERICK DOWN!!","討伐成功",false,2400);
@@ -58,6 +66,7 @@ export function damageBarrel(b,dmg){
 }
 export function damagePlayer(dmg,fromX,fromZ){
   if(P.dead||P.iframes>0||G.mode!=="playing")return;
+  dmg=Math.max(1,Math.round(dmg-P.def)); /* 裝甲防禦減傷，最少 1 */
   P.hp-=dmg;P.iframes=.75;P.hurtT=.4;P.charging=false;P.chargeT=0;
   var dx=P.x-fromX,dz=P.z-fromZ,l=Math.hypot(dx,dz)||1;
   P.vx+=dx/l*7;P.vz+=dz/l*7;
