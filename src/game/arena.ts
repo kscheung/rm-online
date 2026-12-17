@@ -49,7 +49,7 @@ export var obstacles=[]; /* {x,z,r,h} */
     part(pil,cyl(1.5,1.5,.7,10),0xffb800,0,.35,0);
     part(pil,cyl(1.32,1.32,.45,10),trimC,0,8.6,0,{mat:glowMat(trimC,.9),outline:false,shadow:false});
     part(pil,box(2.6,1.1,2.6),0x27436e,0,11.4,0);
-    obstacles.push({x:p[0],z:p[1],r:1.75,h:11});
+    obstacles.push({x:p[0],z:p[1],r:1.75,h:11,grp:pil,kind:'pillar'});
   });
   [-22,22].forEach(function(z){
     var beam=new THREE.Group();beam.position.set(0,11.9,z);scene.add(beam);
@@ -76,7 +76,7 @@ export var obstacles=[]; /* {x,z,r,h} */
     part(grp,box(2.75,.4,2.75),0x22334f,0,2.45,0);
     part(grp,box(2.75,.4,2.75),0x22334f,0,.2,0);
     if(s[2]){part(grp,box(1.9,1.9,1.9),cols[(idx+2)%4],.25,3.55,.1,{ry:.4});}
-    obstacles.push({x:s[0],z:s[1],r:2.15,h:s[2]?4.5:2.6});
+    obstacles.push({x:s[0],z:s[1],r:2.15,h:s[2]?4.5:2.6,grp:grp,kind:'crate'});
   });
 
   /* distant factory silhouettes outside walls */

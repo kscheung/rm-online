@@ -25,6 +25,10 @@ export var STATIONS=[
   {id:"loadout",x:-9,z:-6.6,label:"換裝終端",action:"換裝"}
 ];
 export var lobbyGroup=new THREE.Group();scene.add(lobbyGroup);
+/* 鏡頭遮擋淡出用：室內物件（櫃台/終端/資訊箱/側柱）擋住視線時變半透明，
+   唔郁鏡頭。boxes 係世界座標 AABB [x0,y0,z0,x1,y1,z1]，cyl 係 {x,z,r,h}。
+   背牆板唔喺度——嗰啲係邊界，鏡頭照舊拉近。 */
+export var lobbyFadeables=[];
 function signTexture(lines,bg,fg){
   var c=document.createElement("canvas");c.width=512;c.height=160;
   var g=c.getContext("2d");
@@ -73,20 +77,29 @@ function signTexture(lines,bg,fg){
     var ring=new THREE.Mesh(new THREE.RingGeometry(1.15,1.45,32),
       glowMat(accent,.8));
     ring.rotation.x=-Math.PI/2;ring.position.set(0,.22,2.8);g.add(ring);
+    lobbyFadeables.push({grp:g,kind:"station",boxes:[
+      [x-2.45,0,-10.3,x+2.45,1.56,-8.5],
+      [x-1.7,1.8,-10.05,x+1.7,3.7,-9.65],
+      [x-2.8,4.1,-9.15,x+2.8,6.0,-8.85]]});
     return g;
   }
   station(0,["任務櫃台","QUEST COUNTER"],0xffd83d);
   station(-9,["換裝終端","LOADOUT"],0x51ff8a);
   /* info board on the right: save / controls reminder */
+  var infoGrp=new THREE.Group();lobbyGroup.add(infoGrp);
   var info=new THREE.Mesh(new THREE.PlaneGeometry(5.6,1.75),
     new THREE.MeshBasicMaterial({map:signTexture(["獵人總部","HUNTER HQ"],"#0d2352","#ffffff")}));
-  info.position.set(9,5.1,-11.2);lobbyGroup.add(info);
-  part(lobbyGroup,box(3.2,2.2,1.2),0x2e9e6b,9,1.1,-10.2,{receive:true});
-  part(lobbyGroup,sph(.55,14,10),0xffd83d,9,2.75,-10.2,{mat:glowMat(0xffd83d,.9),outline:false,shadow:false});
+  info.position.set(9,5.1,-11.2);infoGrp.add(info);
+  part(infoGrp,box(3.2,2.2,1.2),0x2e9e6b,9,1.1,-10.2,{receive:true});
+  part(infoGrp,sph(.55,14,10),0xffd83d,9,2.75,-10.2,{mat:glowMat(0xffd83d,.9),outline:false,shadow:false});
+  lobbyFadeables.push({grp:infoGrp,kind:"info",boxes:[
+    [7.4,0,-10.8,10.6,2.2,-9.6],[6.2,4.1,-11.35,11.8,6.0,-11.05]]});
   /* side pillars + lamps */
   [-13.4,13.4].forEach(function(x){
-    part(lobbyGroup,cyl(.7,.85,8,10),0x3d639b,x,4,-1);
-    part(lobbyGroup,cyl(.8,.8,.4,10),0x19c8ff,x,7.4,-1,{mat:glowMat(0x19c8ff,.9),outline:false,shadow:false});
+    var pg=new THREE.Group();lobbyGroup.add(pg);
+    part(pg,cyl(.7,.85,8,10),0x3d639b,x,4,-1);
+    part(pg,cyl(.8,.8,.4,10),0x19c8ff,x,7.4,-1,{mat:glowMat(0x19c8ff,.9),outline:false,shadow:false});
+    lobbyFadeables.push({grp:pg,kind:"lobbyPillar",cyl:{x:x,z:-1,r:.85,h:8}});
   });
   lobbyGroup.visible=false;
 })();
