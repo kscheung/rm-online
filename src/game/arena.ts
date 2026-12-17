@@ -96,6 +96,9 @@ export var obstacles=[]; /* {x,z,r,h} */
 
 /* explosive barrels */
 export var barrels=[];
+export function clearBarrels(){
+  barrels.forEach(function(b){scene.remove(b.grp);b.alive=false});barrels=[];
+}
 export function spawnBarrels(){
   barrels.forEach(function(b){scene.remove(b.grp)});barrels=[];
   [[-6,-15],[17,2],[-18,-2],[6,13]].forEach(function(p){

@@ -268,3 +268,20 @@ export function showJAPop(){
 }
 export function screenFlash(op){var f=$("flash");f.style.transition="none";f.style.opacity=op;
   requestAnimationFrame(function(){f.style.transition="opacity .3s";f.style.opacity=0})}
+/* 離開任務時即時清走所有戰鬥特效，唔等佢哋自然過期：
+   池物件本身留喺 scene（重用），但全部熄滅隱藏 */
+export function clearFx(){
+  parts.forEach(function(p){p.life=0});updateParticles(0);
+  ghosts.forEach(function(gh){gh.life=0;gh.grp.visible=false;gh.mat.opacity=0});
+  arcs.forEach(function(a){a.life=0;a.mesh.visible=false;a.mesh.material.opacity=0});
+  bolts.forEach(function(b){b.life=0;b.line.visible=false;b.line.material.opacity=0});
+  beams.forEach(function(b){b.life=0;b.mesh.visible=false;b.mesh.material.opacity=0});
+  wavesFx.forEach(function(w){w.alive=false;w.mesh.visible=false;w.mesh.material.opacity=0});
+  projectiles.forEach(function(p){p.alive=false;p.grp.visible=false;p.target=null;p.hitSet=null});
+  telegraph.visible=false;telegraph.material.opacity=0;
+  lockRing.visible=false;$("lockmark").classList.add("hidden");
+  dmgNums.forEach(function(d){d.life=0;d.el.style.display="none"});
+  clearTimeout(bannerTimer);$("banner").style.opacity=0;
+  clearTimeout(jaPopTimer);$("japop").style.opacity=0;
+  $("speedlines").style.opacity=0;$("hurtvin").style.opacity=0;$("flash").style.opacity=0;
+}

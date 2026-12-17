@@ -437,7 +437,10 @@ export function grantSkill(skillId,source){
 }
 /* ---------- 掉落 ----------
    Boss 必掉 bossGuaranteed：填技能 id 就係技能解鎖（未解鎖先掉，
-   解鎖後改抽 bossPool）；填物品 id 就掉物品。小怪按 rates 由
+   解鎖後改抽 bossPool）；填物品 id 就掉物品，加
+   bossGuaranteedFirstClearOnly 就只有首次完成必掉（完成次數喺
+   結算先加，所以掉落嗰陣 questClears 仲係舊數），之後重打
+   改抽 bossPool。小怪按 rates 由
    enemyPool 抽裝備 / 武器，另外按 consumableRates 獨立判定補品。
    入庫永遠成功，背包滿照入（超格），drop.overflow 標示。 */
 export function rollDrop(enemyType,quest){
@@ -449,7 +452,11 @@ export function rollDrop(enemyType,quest){
       if(!skillUnlocked(g))return grantSkill(g,"Boss 掉落");
       return grantFromPool(drops.bossPool,"Boss 掉落");
     }
-    if(g&&EQUIPMENT_BY_ID[g])return grantItem(g,"Boss 掉落");
+    if(g&&EQUIPMENT_BY_ID[g]){
+      if(drops.bossGuaranteedFirstClearOnly&&(SAVE.questClears[quest.id]||0)>0)
+        return grantFromPool(drops.bossPool,"Boss 掉落");
+      return grantItem(g,"Boss 首次討伐必掉");
+    }
     return grantFromPool(drops.bossPool,"Boss 掉落");
   }
   var rate=drops.rates[enemyType];

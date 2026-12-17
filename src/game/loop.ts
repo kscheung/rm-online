@@ -3,7 +3,9 @@
 import { ARENA, spawnBarrels } from './arena';
 import { SFX } from './audio';
 import { updateEnemy } from './enemies';
-import { showBanner, spawnDmgNum, updateArcs, updateBeams, updateBolts, updateDmgNums, updateGhosts, updateParticles } from './fx';
+import { arcs, beams, bolts, dmgNums, ghosts, lockRing, parts, projectiles, showBanner, spawnDmgNum, telegraph, updateArcs, updateBeams, updateBolts, updateDmgNums, updateGhosts, updateParticles, wavesFx } from './fx';
+import { barrels } from './arena';
+import { pickups } from './lobby';
 import { frameHUD, updateHUD } from './hud';
 import { updateKeyboardCamera } from './input';
 import { bindLobbyUI, openLoadout, renderLoadout, updateInteract, updatePickups } from './lobby';
@@ -151,4 +153,8 @@ window.__RM_TEST__={G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_
   applyEquipment:applyEquipment,damageEnemy:damageEnemy,damagePlayer:damagePlayer,
   grantItem:grantItem,consumeItem:consumeItem,equipInstance:equipInstance,
   unequipSlot:unequipSlot,openLoadout:openLoadout,renderLoadout:renderLoadout,
+  scene:scene,hero:hero,
+  fx:{projectiles:projectiles,wavesFx:wavesFx,arcs:arcs,bolts:bolts,beams:beams,
+    ghosts:ghosts,parts:parts,dmgNums:dmgNums,telegraph:telegraph,lockRing:lockRing},
+  barrels:function(){return barrels},pickups:function(){return pickups},
   enemies:function(){return enemies}};

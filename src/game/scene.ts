@@ -44,8 +44,20 @@ sun.shadow.mapSize.set(2048,2048);
 sun.shadow.camera.left=-42;sun.shadow.camera.right=42;sun.shadow.camera.top=42;sun.shadow.camera.bottom=-42;
 sun.shadow.camera.far=120;sun.shadow.bias=-0.0004;
 scene.add(sun);
-scene.add(new THREE.HemisphereLight(0xbfe6ff,0x3a5a8a,1.15));
+export var hemi=new THREE.HemisphereLight(0xbfe6ff,0x3a5a8a,1.15);
+scene.add(hemi);
 export var rim=new THREE.DirectionalLight(0x7dd7ff,.9);rim.position.set(-24,16,-30);scene.add(rim);
+/* 任務場景燈光色調：quest.map.theme 揀，唔填 = 預設冰原日光。
+   只改燈光/霧色，arena 模型共用。 */
+export function setThemeTint(theme){
+  if(theme==="furnace"){
+    sun.color.setHex(0xffd9b0);hemi.color.setHex(0xffc9a0);hemi.groundColor.setHex(0x5a3226);
+    rim.color.setHex(0xff8a3d);scene.fog.color.setHex(0xe8b48f);
+  }else{
+    sun.color.setHex(0xffffff);hemi.color.setHex(0xbfe6ff);hemi.groundColor.setHex(0x3a5a8a);
+    rim.color.setHex(0x7dd7ff);scene.fog.color.setHex(0x9fd8ff);
+  }
+}
 
 /* flat-color sky dome + anime clouds */
 (function(){

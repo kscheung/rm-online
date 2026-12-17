@@ -111,6 +111,9 @@ export function updateEnemy(e,dt){
 }
 export function updateBoss(e,dt,ddt,dist,toPlayer,slowF){
   var refs=e.refs,spd=e.enraged?1.45:1;
+  var dm=e.dmgMult||1; /* 任務層攻擊倍率（quest.boss.stats.dmgMult） */
+  var fxC=e.variant==="furnace"?0xffa63d:0x8fe8ff; /* 冰原冰藍 / 熔爐橙 */
+  function bdmg(n){return Math.round(n*dm)}
   e.stateT-=ddt*spd;
   refs.armL.rotation.z=.25+Math.sin(e.phase*.7)*.14;
   refs.armR.rotation.z=-.25-Math.sin(e.phase*.7)*.14;
@@ -118,7 +121,7 @@ export function updateBoss(e,dt,ddt,dist,toPlayer,slowF){
   e.grp.rotation.x=0;
   if(e.state==="chase"){
     e.ry+=angDiff(toPlayer,e.ry)*Math.min(1,ddt*3.2);
-    if(dist>5.5)moveEnemy(e,Math.sin(e.ry)*3.2*spd*slowF,Math.cos(e.ry)*3.2*spd*slowF,dt);
+    if(dist>5.5)moveEnemy(e,Math.sin(e.ry)*(e.speed||3.2)*spd*slowF,Math.cos(e.ry)*(e.speed||3.2)*spd*slowF,dt);
     var wob=Math.sin(e.phase*.9)*.09;
     refs.torso.rotation.z=wob;
     refs.footL.position.z=.25+Math.sin(e.phase*.9)*.4;
@@ -147,11 +150,11 @@ export function updateBoss(e,dt,ddt,dist,toPlayer,slowF){
   else if(e.state==="slide"){
     refs.torso.rotation.x=.95;refs.armL.rotation.x=.8;refs.armR.rotation.x=.8;
     moveEnemy(e,e.slideDx*19*spd,e.slideDz*19*spd,dt);
-    spawnParticles(e.x,.4,e.z,4,0x8fe8ff,4,.5,1.3,6,3);
-    if(dist<3.4)damagePlayer(22,e.x-e.slideDx*2,e.z-e.slideDz*2);
+    spawnParticles(e.x,.4,e.z,4,fxC,4,.5,1.3,6,3);
+    if(dist<3.4)damagePlayer(bdmg(22),e.x-e.slideDx*2,e.z-e.slideDz*2);
     if(e.stateT<=0||Math.abs(e.x)>ARENA-2.2||Math.abs(e.z)>ARENA-2.2){
       e.state="recover";e.stateT=e.enraged?.7:1.05;G.shake=Math.max(G.shake,.3);SFX.boom(false);
-      spawnParticles(e.x,1,e.z,30,0x8fe8ff,6,.6,1.4,8,3)}
+      spawnParticles(e.x,1,e.z,30,fxC,6,.6,1.4,8,3)}
   }
   else if(e.state==="iceTele"){
     e.ry+=angDiff(toPlayer,e.ry)*Math.min(1,ddt*4);
@@ -164,9 +167,9 @@ export function updateBoss(e,dt,ddt,dist,toPlayer,slowF){
         var a=e.ry+(i/(n-1)-.5)*1.5,sp=17;
         fireProjectile({friendly:false,kind:"ice",x:e.x+Math.sin(e.ry)*1.6,y:3.1,z:e.z+Math.cos(e.ry)*1.6,
           vx:Math.sin(a)*sp,vy:rand(-.4,.8),vz:Math.cos(a)*sp,
-          dmg:11,r:.7,scale:1.5,life:2.6,color:0x8fe8ff});
+          dmg:bdmg(11),r:.7,scale:1.5,life:2.6,color:fxC});
       }
-      SFX.ice();spawnParticles(e.x,3.4,e.z,34,0x8fe8ff,6,.55,1.2,3,2);
+      SFX.ice();spawnParticles(e.x,3.4,e.z,34,fxC,6,.55,1.2,3,2);
     }
   }
   else if(e.state==="iceFire"){
@@ -194,11 +197,11 @@ export function updateBoss(e,dt,ddt,dist,toPlayer,slowF){
     refs.armL.rotation.x=-2.9;refs.armR.rotation.x=-2.9;refs.torso.rotation.x=.25;
     if(e.stateT<=0){
       e.y=0;e.state="recover";e.stateT=e.enraged?.85:1.25;
-      spawnShockwave(e.x,e.z,e.enraged?13:11,20,0x8fe8ff);
-      spawnParticles(e.x,.6,e.z,70,0x8fe8ff,10,.8,1.7,9,5);
+      spawnShockwave(e.x,e.z,e.enraged?13:11,bdmg(20),fxC);
+      spawnParticles(e.x,.6,e.z,70,fxC,10,.8,1.7,9,5);
       spawnParticles(e.x,.6,e.z,36,0xffffff,7,.6,1.3,7,4);
       SFX.boom(true);G.shake=Math.max(G.shake,.6);screenFlash(.2);
-      if(Math.hypot(P.x-e.x,P.z-e.z)<3.6)damagePlayer(24,e.x,e.z);
+      if(Math.hypot(P.x-e.x,P.z-e.z)<3.6)damagePlayer(bdmg(24),e.x,e.z);
     }
   }
   else if(e.state==="recover"){

@@ -144,8 +144,11 @@ function rewardSummary(quest){
   if(quest.drops.enemyPool&&quest.drops.enemyPool.length)
     parts.push("裝甲部件（小怪掉落）");
   var g=SKILL_BY_ID[quest.drops.bossGuaranteed];
+  var gi=EQUIPMENT_BY_ID[quest.drops.bossGuaranteed];
   if(g&&!skillUnlocked(g.id))
     parts.push("<b style='color:#8fe8ff'>Boss 必掉技能「"+g.name+"」"+g.icon+"（"+WEAPON_TYPES[g.weaponType].name+"技能）</b>");
+  else if(gi&&(!quest.drops.bossGuaranteedFirstClearOnly||!(SAVE.questClears[quest.id]>0)))
+    parts.push("<b style='color:#ffb35c'>Boss 首次必掉「"+gi.name+"」"+gi.icon+"（"+gi.desc+"）</b>");
   else if(quest.drops.bossPool&&quest.drops.bossPool.length)
     parts.push("Boss 掉裝甲部件");
   return "報酬："+parts.join(" ・ ");

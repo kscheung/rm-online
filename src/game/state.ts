@@ -1,15 +1,15 @@
 // @ts-nocheck
 // 由單檔 prototype 機械拆分而來，行為與原版一致；型別逐步補上。
-import { barrels, spawnBarrels } from './arena';
+import { clearBarrels, spawnBarrels } from './arena';
 import { SFX, audioInit } from './audio';
 import { buildBoss, buildFlyer, buildHeavy, buildHunter, buildMelee } from './characters';
 import { ENEMY_DEF } from './data';
 import { QUESTS, QUEST_BY_ID, questUnlocked } from './quests';
-import { projectiles, showBanner, spawnBeam, spawnParticles, telegraph, wavesFx } from './fx';
+import { clearFx, showBanner, spawnBeam, spawnParticles } from './fx';
 import { updateHUD } from './hud';
 import { clearPickups, setLobbyVisible } from './lobby';
 import { SAVE, derivedStats, persistSave } from './save';
-import { OUTLINE_MAT, renderer, scene } from './scene';
+import { OUTLINE_MAT, renderer, scene, setThemeTint } from './scene';
 import { $, clamp, fmtTime, rand } from './util';
 
 /* ================= GAME STATE ================= */
@@ -31,13 +31,20 @@ export var P={
 export var enemies=[];
 export function collectMats(grp){var mats=[];grp.traverse(function(m){if(m.isMesh&&m.material&&m.material.emissive&&m.material!==OUTLINE_MAT)mats.push(m.material)});return mats}
 export function spawnEnemy(type,x,z){
-  var built=type==="melee"?buildMelee():type==="flyer"?buildFlyer():type==="heavy"?buildHeavy():buildBoss();
+  var quest=currentQuest();
+  var built=type==="melee"?buildMelee():type==="flyer"?buildFlyer():type==="heavy"?buildHeavy():buildBoss(quest.boss.variant);
   var def=ENEMY_DEF[type];
+  /* Boss 數值任務層覆寫（quest.boss.stats），唔填用預設，第一隻不變 */
+  var bs=type==="boss"?(quest.boss.stats||{}):{};
+  def={hp:bs.hp||def.hp,speed:bs.speed||def.speed,r:def.r,height:def.height,
+    dmg:def.dmg,score:def.score};
   var e={type:type,grp:built.grp,refs:built.refs,x:x,z:z,y:type==="flyer"?3:0,ry:0,
     hp:def.hp,maxHp:def.hp,r:def.r,height:def.height,alive:true,spawnT:.55,
     vx:0,vz:0,vy:0,state:"chase",stateT:rand(.4,1.2),atkCd:rand(1,2),flashT:0,slowT:0,
     phase:rand(0,9),strafeDir:Math.random()<.5?-1:1,mats:collectMats(built.grp),
-    enraged:false,volley:0,slideDx:0,slideDz:0,baseY:type==="flyer"?3:0};
+    enraged:false,volley:0,slideDx:0,slideDz:0,baseY:type==="flyer"?3:0,
+    speed:def.speed,dmgMult:(type==="boss"&&bs.dmgMult)||1,
+    variant:type==="boss"?quest.boss.variant:null};
   e.grp.position.set(x,e.y,z);e.grp.scale.setScalar(.01);
   scene.add(e.grp);enemies.push(e);
   spawnBeam(x,z,type==="boss"?2.6:1.1,type==="boss"?0xff4757:0x19c8ff);
@@ -46,6 +53,22 @@ export function spawnEnemy(type,x,z){
   return e;
 }
 export function clearEnemies(){enemies.forEach(function(e){scene.remove(e.grp)});enemies=[];G.lockTarget=null}
+/* 集中清理關卡場景：所有離開任務路徑（勝利/死亡結算、放棄返大廳）
+   同開始新任務前都經呢度，唔好逐條路徑散修。
+   清：敵人/Boss、掉落視覺、爆桶、投射物同所有戰鬥特效（clearFx）、
+   波次/計時狀態、玩家武器視覺。唔清：大廳物件、玩家本體、存檔、
+   G.drops（結算畫面要顯示，startQuest/enterLobby 先清）。 */
+export function clearQuestScene(){
+  clearEnemies();clearPickups();clearBarrels();clearFx();
+  G.spawnQueue=[];G.spawnTimer=0;G.betweenTimer=0;G.endTimer=0;
+  G.bossSpawned=false;G.wave=0;G.clearT=0;G.lockTarget=null;
+  G.shake=0;G.hitstop=0;
+  P.charging=false;P.chargeT=0;P.chargeLv=0;P.saberT=0;P.dashT=0;
+  hero.refs.blade.visible=false;hero.refs.bladeCore.visible=false;
+  hero.refs.chargeOrb.visible=false;hero.refs.chargeHalo.visible=false;
+  heroMats.forEach(function(m){m.emissive.setHex(0x000000)});
+  $("bossbar").classList.add("hidden");
+}
 /* 而家打緊邊個任務（定義喺 quests.ts registry） */
 export function currentQuest(){return QUEST_BY_ID[G.questId]||QUESTS[0]}
 export function startWave(n){
@@ -73,11 +96,8 @@ export function applyEquipment(full){
   updateHUD(true);
 }
 export function enterLobby(){
-  audioInit();clearEnemies();clearPickups();
-  projectiles.forEach(function(p){p.alive=false;p.grp.visible=false});
-  wavesFx.forEach(function(w){w.alive=false;w.mesh.visible=false});
-  telegraph.visible=false;
-  barrels.forEach(function(b){scene.remove(b.grp);b.alive=false});
+  audioInit();clearQuestScene();G.drops=[];
+  setThemeTint(null);
   setLobbyVisible(true);G.area="lobby";G.mode="lobby";G.uiOpen=null;
   document.body.classList.add("playing");document.body.classList.add("lobby");showCamHint(false);
   if(document.pointerLockElement)document.exitPointerLock();
@@ -100,10 +120,7 @@ export function enterLobby(){
   updateHUD(true);
 }
 export function resetGame(){
-  clearEnemies();
-  projectiles.forEach(function(p){p.alive=false;p.grp.visible=false});
-  wavesFx.forEach(function(w){w.alive=false;w.mesh.visible=false});
-  telegraph.visible=false;
+  clearQuestScene();
   P.x=0;P.y=0;P.z=15;P.vx=P.vy=P.vz=0;P.ry=Math.PI;P.tanks=2;applyEquipment(true);
   P.charging=false;P.chargeT=0;P.saberStage=0;P.saberCd=0;P.dashCd=0;P.iframes=0;P.dead=false;P.hurtT=0;
   G.time=0;G.kills=0;G.jaCount=0;G.shake=0;G.hitstop=0;G.lastAttackAt=-9;G.bossSpawned=false;
@@ -121,11 +138,16 @@ export function startQuest(questId){
     G.questId=questId;
   }
   audioInit();setLobbyVisible(false);G.area="quest";G.uiOpen=null;
+  setThemeTint(currentQuest().map.theme);
   G.drops=[];SAVE.quests++;persistSave();
   resetGame();
   G.mode="playing";document.body.classList.add("playing");document.body.classList.remove("lobby");
   $("remainLabel").textContent="殘敵";$("killLabel").textContent="擊破";
   G.dragMode=false;showCamHint(false);
+  $("interactPrompt").classList.add("hidden");$("tInteract").classList.add("hidden");
+  /* Boss 血條名/弱點提示跟任務定義，唔寫死第一隻 */
+  $("bossName").textContent=currentQuest().boss.barName||currentQuest().boss.name;
+  $("bossWeak").textContent=currentQuest().boss.barWeak||"";
   ["titleScr","endScr","pauseScr","questScr","loadoutScr"].forEach(function(id){
     $(id).classList.add("hidden")});
   $("hud").classList.remove("hidden");
@@ -173,6 +195,9 @@ export function resumeGame(){
   lockPointer();
 }
 export function endGame(victory){
+  /* 結算畫面背後唔好留關卡殘留（爆桶/掉落寶石/衝擊波/敵人…）；
+     G.drops 同統計數字保留俾結算顯示 */
+  clearQuestScene();
   G.mode="over";G.victory=victory;document.body.classList.remove("playing");showCamHint(false);
   if(document.pointerLockElement)document.exitPointerLock();
   $("endKicker").textContent=victory?"MISSION COMPLETE":"MISSION FAILED";

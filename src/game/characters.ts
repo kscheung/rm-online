@@ -140,30 +140,42 @@ export function buildHeavy(){ /* bulky turtle-turret walker */
   part(body,box(.8,.5,.3),0xff8a3d,1.15,.45,.5,{rz:-.3});
   return {grp:g,refs:refs};
 }
-export function buildBoss(){ /* original giant penguin Maverick */
+export function buildBoss(variant){ /* giant Maverick; variant 揀配色/配件，骨架共用 */
   var g=new THREE.Group(),refs={};
-  var NAVY=0x1d3f7e,ICE=0x8fe8ff;
+  var furnace=variant==="furnace";
+  /* 預設冰原企鵝配色；furnace = 熔爐雄獅橙紅配色 + 鬃毛配件 */
+  var NAVY=furnace?0x84381c:0x1d3f7e,ICE=furnace?0xffa63d:0x8fe8ff;
+  var BELLY=furnace?0xfff0d6:WHITE,CORE=furnace?0xff7b1e:0x19c8ff;
+  var FEET=furnace?0x8c2b1e:0xff8a1e,SCARF=furnace?0x3a2a4a:RED;
+  var CANNON=furnace?0x4a2c22:0x33507e;
   function foot(s){var f=new THREE.Group();f.position.set(.85*s,.12,.25);g.add(f);
-    part(f,box(.95,.28,1.55),0xff8a1e,0,0,.3);return f}
+    part(f,box(.95,.28,1.55),FEET,0,0,.3);return f}
   refs.footL=foot(-1);refs.footR=foot(1);
   var body=new THREE.Group();body.position.y=.2;g.add(body);refs.torso=body;
   part(body,sph(1.85,26,20),NAVY,0,2.15,0,{sy:1.18,sz:.95});      /* round body */
-  part(body,sph(1.42,24,18),WHITE,0,1.95,.62,{sy:1.22,sz:.72});   /* white belly */
+  part(body,sph(1.42,24,18),BELLY,0,1.95,.62,{sy:1.22,sz:.72});   /* white belly */
   part(body,sph(.5,14,10),ICE,0,2.35,1.52,{mat:glowMat(ICE,.9),outline:false,shadow:false}); /* ice core */
-  part(body,new THREE.OctahedronGeometry(.34),0x19c8ff,0,2.35,1.62,{emissive:0x004466});
+  part(body,new THREE.OctahedronGeometry(.34),CORE,0,2.35,1.62,{emissive:furnace?0x662200:0x004466});
   /* head merged into body top */
   var head=new THREE.Group();head.position.set(0,4.05,.25);body.add(head);refs.head=head;
   part(head,sph(.95,22,16),NAVY,0,0,0);
-  part(head,sph(.72,20,14),WHITE,0,-.14,.38,{sy:.9});
+  part(head,sph(.72,20,14),BELLY,0,-.14,.38,{sy:.9});
   part(head,cone(.34,.85,12),0xff8a1e,0,-.22,.95,{rx:Math.PI/2}); /* beak */
   var eyeL=part(head,sph(.15,12,10),RED,-.34,.22,.78,{mat:glowMat(0xff2038,1),outline:false,shadow:false});
   var eyeR=part(head,sph(.15,12,10),RED,.34,.22,.78,{mat:glowMat(0xff2038,1),outline:false,shadow:false});
   refs.eyeL=eyeL;refs.eyeR=eyeR;
   part(head,box(.42,.12,.08),0x0a0a18,-.36,.48,.8,{rz:-.5,outline:false}); /* angry brows */
   part(head,box(.42,.12,.08),0x0a0a18,.36,.48,.8,{rz:.5,outline:false});
-  for(var i=-2;i<=2;i++)part(head,cone(.2,.95-Math.abs(i)*.16,6),ICE,i*.34,.95,-.05,{rz:-i*.22,emissive:0x114455}); /* ice crown */
-  part(head,cyl(.98,.98,.34,20),RED,0,-.82,-.05);                 /* scarf ring */
-  part(head,box(.5,1.15,.14),RED,.72,-1.5,-.45,{rz:.25,rx:.3});   /* scarf tail */
+  for(var i=-2;i<=2;i++)part(head,cone(.2,.95-Math.abs(i)*.16,6),ICE,i*.34,.95,-.05,{rz:-i*.22,emissive:furnace?0x552200:0x114455}); /* ice crown / flame mane top */
+  if(furnace){ /* 熔爐雄獅鬃毛：頭後一圈橙紅尖錐 + 圓耳 */
+    for(var mi=0;mi<10;mi++){var ma=mi/10*Math.PI*2;
+      part(head,cone(.36,1.2,6),mi%2?0xff7b1e:0xd63a1e,Math.cos(ma)*1.02,Math.sin(ma)*1.02,-.32,
+        {rz:ma-Math.PI/2,emissive:0x441100,outline:false})}
+    part(head,sph(.26,12,10),NAVY,-.62,.78,-.1);part(head,sph(.26,12,10),NAVY,.62,.78,-.1);
+    part(head,sph(.14,10,8),0xffa63d,-.62,.78,.08,{outline:false});part(head,sph(.14,10,8),0xffa63d,.62,.78,.08,{outline:false});
+  }
+  part(head,cyl(.98,.98,.34,20),SCARF,0,-.82,-.05);               /* scarf ring */
+  part(head,box(.5,1.15,.14),SCARF,.72,-1.5,-.45,{rz:.25,rx:.3}); /* scarf tail */
   /* flippers */
   function flipper(s){var sh=new THREE.Group();sh.position.set(1.72*s,3.15,0);body.add(sh);
     part(sh,sph(.62,16,12),NAVY,.42*s,-.75,0,{sx:.55,sy:1.65,sz:.95});
@@ -173,8 +185,8 @@ export function buildBoss(){ /* original giant penguin Maverick */
   /* shoulder ice cannons */
   [-1,1].forEach(function(s){
     var cn=new THREE.Group();cn.position.set(1.55*s,3.95,-.35);body.add(cn);
-    part(cn,box(.75,.75,1.1),0x33507e,0,0,0);
-    part(cn,cyl(.26,.32,.95,12),0x8fe8ff,0,.05,.85,{rx:Math.PI/2,emissive:0x114455});
+    part(cn,box(.75,.75,1.1),CANNON,0,0,0);
+    part(cn,cyl(.26,.32,.95,12),ICE,0,.05,.85,{rx:Math.PI/2,emissive:furnace?0x552200:0x114455});
   });
   part(body,cone(.55,1.3,10),NAVY,0,1.0,-1.7,{rx:-.9});           /* tail */
   g.traverse(function(m){if(m.isMesh)m.castShadow=true});
