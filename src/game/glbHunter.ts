@@ -26,8 +26,27 @@ var LOOP_CLIPS = { idle: 1, run: 1, fall: 1 };
    判定時機本身唔變，純表現。 */
 var FIT_SECONDS = {
   slash1: .5, slash2: .5, slash3: .5, spin: .55, shoot: 1.0,
-  hurt: .45, roll: .5, jump: .55, death: 1.8
+  hurt: .45, roll: .5, death: 1.8
 };
+/* 跳躍到頂過渡（用戶報告唔順，量度確認）：
+   jump clip 本身係完整跳躍（0–.33 蹲、.42–.82 上升到頂、
+   .88–1.25 下降、1.33 落地蹲、之後回復，hipsY 峰值 ~.79s）。
+   舊做法加速 3.42 倍播（fit .55s），物理 vy 8.8/g23 到頂要
+   .383s，clip 嗰陣已經播到 1.30s 落地姿勢，再喺 vy<=1 用
+   .12s 切 fall——兩姿勢主要關節平均差 ~54°，逐幀最大跳變
+   29°/幀（60fps 模擬），所以到頂唔順。
+   新做法：jump clip 唔再自己播，改用 vy scrub 對齊物理
+   （vy 8.8→clip .50 起跳離地格、vy 2.2→.76 近頂格），
+   vy +2.2 至 -2.8（約 .22s）crossfade 去 fall，fade 期間
+   jump clip 繼續 scrub 到 1.02 下降格，姿勢差細好多。
+   物理/高度/判定唔郁，純動作。 */
+var AIR_BLEND_VY_HI = 2.2, AIR_BLEND_VY_LO = -2.8, AIR_BLEND_FADE = .22;
+function jumpClipTime(vy) {
+  if (vy >= AIR_BLEND_VY_HI)
+    return .50 + THREE.MathUtils.clamp((8.8 - vy) / (8.8 - AIR_BLEND_VY_HI), 0, 1) * (.76 - .50);
+  return .76 + THREE.MathUtils.clamp(
+    (AIR_BLEND_VY_HI - vy) / (AIR_BLEND_VY_HI - AIR_BLEND_VY_LO), 0, 1) * (1.02 - .76);
+}
 /* shoot clip（Mixamo Standing 1H Magic Attack 01）量度：
    40–60% 右臂完全前伸（reach .99–1.0）、前臂對前方 9–19°、
    左臂向後平衡，45% 最伸展；蓄力定格喺呢格附近，
@@ -51,6 +70,7 @@ var wrap = null;          /* 縮放+轉向 wrapper，掛喺 hero.grp 入面 */
 var mixer = null, actions = {}, currentAction = null;
 var weaponRefs = null;    /* GLB 版武器 refs（同程序 refs 同名） */
 var prev = { saberT: 0, attackAnimT: 0, hurtT: 0, dashT: 0 };
+var prevGrounded = true;
 var saberGraceT = 0, lastSaberClip = null;
 var aimBones = null;      /* 瞄準修正用骨（setupModel 時 cache） */
 var aimW = 0;             /* 瞄準修正權重 0..1，平滑 blend in/out */
@@ -66,7 +86,10 @@ export function glbInfo() {
     attachAngleDeg: state.attachAngleDeg,
     actionTime: currentAction ? +currentAction.time.toFixed(3) : null,
     actionWeight: currentAction ? +currentAction.getEffectiveWeight().toFixed(3) : null,
-    actionTimeScale: currentAction ? +currentAction.timeScale.toFixed(3) : null
+    actionTimeScale: currentAction ? +currentAction.timeScale.toFixed(3) : null,
+    jumpTime: actions.jump ? +actions.jump.time.toFixed(3) : null,
+    jumpWeight: actions.jump ? +actions.jump.getEffectiveWeight().toFixed(3) : null,
+    fallWeight: actions.fall ? +actions.fall.getEffectiveWeight().toFixed(3) : null
   };
   if (wrap && weaponRefs) {
     wrap.updateMatrixWorld(true);
@@ -519,6 +542,18 @@ function applyAimPose(dt, info, aiming) {
   aimBoneDir(aimBones.lFore, aimBones.lHand, lFore, w);
 }
 
+/* 空中 clip 選擇：vy 高過 blend 窗口播 jump（scrub），
+   入窗口就 crossfade 去 fall（fade 長度覆蓋成個窗口，
+   vy +2.2→-2.8 約 .22s），唔好到頂先硬切。 */
+function airClipName(info) { return info.vy > AIR_BLEND_VY_HI ? 'jump' : 'fall'; }
+function airFade(info) {
+  return info.vy <= AIR_BLEND_VY_HI && state.requested === 'jump'
+    ? AIR_BLEND_FADE : .12;
+}
+function airRestart(info) {
+  return info.vy > AIR_BLEND_VY_HI && prevGrounded;
+}
+
 /* info 由 player.ts animateHero 傳入（現有狀態機嘅快照）；
    回傳 true = GLB 已處理今幀動作，程序 pose 唔使行。 */
 export function updateGlbHero(dt, info) {
@@ -548,19 +583,29 @@ export function updateGlbHero(dt, info) {
   else if (info.charging || info.attackAnimT > 0) {
     /* 瞄準姿勢由 applyAimPose 修正上身；下身跟移動狀態：
        空中照跳/落、移動照跑、企定先行 shoot clip 本身 */
-    if (!info.grounded) { name = info.vy > 1 ? 'jump' : 'fall'; fade = .12; }
+    if (!info.grounded) { name = airClipName(info); fade = airFade(info); restart = airRestart(info); }
     else if (info.hSpeed > .9) { name = 'run'; fade = .12; }
     else { name = 'shoot'; fade = .07; restart = attackStarted; }
   }
-  else if (!info.grounded) { name = info.vy > 1 ? 'jump' : 'fall'; fade = .12; }
+  else if (!info.grounded) { name = airClipName(info); fade = airFade(info); restart = airRestart(info); }
   else if (info.hSpeed > .9) { name = 'run'; }
   else { name = 'idle'; }
   playClip(name, fade, restart);
+  prevGrounded = !!info.grounded;
+  /* jump clip 用 vy scrub（見 AIR_BLEND 註解）：空中成段都 set，
+     包括 crossfade 去 fall 期間 fade 緊嗰份，姿勢跟物理走；
+     落地/俾其他動作打斷就唔再 scrub，weight 自然 fade 走。 */
+  if (!info.grounded && actions.jump) {
+    actions.jump.timeScale = 0;
+    actions.jump.time = Math.min(jumpClipTime(info.vy),
+      actions.jump.getClip().duration - .01);
+  }
   /* 速度跟返狀態：跑步跟移動速度；蓄力時 shoot clip 舉炮停喺
      瞄準格附近（唔好播完收炮）；其餘用 fit scale */
   if (currentAction) {
     var fit = currentAction.userData.fitScale || 1;
-    if (state.current === 'run')
+    if (state.current === 'jump') currentAction.timeScale = 0; /* scrub，唔自己播 */
+    else if (state.current === 'run')
       currentAction.timeScale = THREE.MathUtils.clamp(info.hSpeed / 7.2, .65, 1.35);
     else if (state.current === 'shoot' && info.charging)
       currentAction.timeScale =
