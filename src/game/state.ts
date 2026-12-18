@@ -2,25 +2,34 @@
 // 由單檔 prototype 機械拆分而來，行為與原版一致；型別逐步補上。
 import { clearBarrels, spawnBarrels } from './arena';
 import { SFX, audioInit } from './audio';
-import { buildBoss, buildFlyer, buildHeavy, buildHunter, buildMelee } from './characters';
+import { applyHunterGear, buildBoss, buildFlyer, buildHeavy, buildHunter, buildMelee } from './characters';
 import { ENEMY_DEF } from './data';
 import { QUESTS, QUEST_BY_ID, questUnlocked } from './quests';
 import { clearFx, showBanner, spawnBeam, spawnParticles } from './fx';
+import { initGlbHunter, setGlbWeaponVisibility } from './glbHunter';
 import { updateHUD } from './hud';
 import { clearPickups, setLobbyVisible } from './lobby';
-import { SAVE, derivedStats, persistSave } from './save';
+import { SAVE, currentWeaponItem, derivedStats, equippedItem, persistSave } from './save';
 import { OUTLINE_MAT, renderer, scene, setThemeTint } from './scene';
 import { $, clamp, fmtTime, rand } from './util';
 
 /* ================= GAME STATE ================= */
 export var hero=buildHunter();scene.add(hero.grp);
 export var heroMats=collectMats(hero.grp);
+/* Mixamo GLB 接入（glbHunter.ts）：有 models/hunter.glb 就換 GLB
+   模型+真人動作，冇就靜默留程序版。載入成功後重收 heroMats
+   （受傷/回復閃爍要閃 GLB 嘅 toon material）同同步武器顯示。 */
+initGlbHunter(hero,function(){
+  heroMats=collectMats(hero.grp);
+  refreshHeroGear();
+});
 export var G={
   mode:"title", /* title | lobby | playing | paused | ending | over */
   drops:[],uiOpen:null,area:"lobby",questId:QUESTS[0].id,
   time:0,kills:0,jaCount:0,wave:0,shake:0,hitstop:0,
   spawnQueue:[],spawnTimer:0,betweenTimer:0,bossSpawned:false,endTimer:0,victory:false,
-  camYaw:0,camPitch:.32,lockTarget:null,lastAttackAt:-9,dragMode:false,lastLockTry:0
+  camYaw:0,camPitch:.32,lockTarget:null,lastAttackAt:-9,dragMode:false,lastLockTry:0,
+  testMode:false,slowMotion:false,animTime:0 /* 測試模式只存記憶體，唔入 SAVE，重新整理即關 */
 };
 export var P={
   x:0,y:0,z:14,vx:0,vy:0,vz:0,ry:Math.PI,hp:100,maxHp:100,we:100,maxWe:100,tanks:2,
@@ -29,6 +38,39 @@ export var P={
   runPhase:0,dead:false,healT:0,def:0,atkMult:1,speedMult:1,dashCdMult:1
 };
 export var enemies=[];
+/* ================= 測試模式 =================
+   開：唔扣 HP（受傷動作/閃爍/擊退照舊）、WE 無限、可開 x0.3 慢動作。
+   關：即刻回復正常扣血，慢動作一併關。唔影響存檔/掉落/結算。 */
+export var TEST_SLOW_SCALE=.3;
+export function testTimeScale(){return G.testMode&&G.slowMotion?TEST_SLOW_SCALE:1}
+export function updateTestModeUI(){
+  var badge=$("testModeBadge"),tb=$("testModeBtn"),sb=$("slowMotionBtn");
+  if(!badge||!tb||!sb)return;
+  badge.classList.toggle("hidden",!G.testMode);
+  badge.textContent="⚠ 測試模式 ON"+(G.slowMotion?" ・ 慢動作 x0.3":" ・ 無敵 / WE ∞");
+  tb.classList.toggle("on",G.testMode);
+  tb.setAttribute("aria-pressed",G.testMode?"true":"false");
+  tb.innerHTML="🧪 測試模式 "+(G.testMode?"ON":"OFF")+" <span>[F9]</span>";
+  sb.disabled=!G.testMode;
+  sb.classList.toggle("on",G.testMode&&G.slowMotion);
+  sb.setAttribute("aria-pressed",G.slowMotion?"true":"false");
+  sb.innerHTML="🐢 慢動作 x0.3 "+(G.slowMotion?"ON":"OFF")+" <span>[F10]</span>";
+  document.body.classList.toggle("test-mode",G.testMode);
+}
+export function setTestMode(on){
+  G.testMode=!!on;
+  if(!G.testMode)G.slowMotion=false;
+  if(G.testMode)P.we=P.maxWe;
+  updateTestModeUI();updateHUD(true);
+  return G.testMode;
+}
+export function toggleTestMode(){return setTestMode(!G.testMode)}
+export function setSlowMotion(on){
+  G.slowMotion=!!on&&G.testMode;
+  updateTestModeUI();updateHUD(true);
+  return G.slowMotion;
+}
+export function toggleSlowMotion(){return setSlowMotion(!G.slowMotion)}
 export function collectMats(grp){var mats=[];grp.traverse(function(m){if(m.isMesh&&m.material&&m.material.emissive&&m.material!==OUTLINE_MAT)mats.push(m.material)});return mats}
 export function spawnEnemy(type,x,z){
   var quest=currentQuest();
@@ -86,7 +128,16 @@ export function startWave(n){
     $("speedlines").style.opacity=.5;setTimeout(function(){$("speedlines").style.opacity=0},900);
   }
 }
+/* 裝備外觀同步去戰鬥模型（同背包預覽共用 buildHunter/applyHunterGear） */
+export function refreshHeroGear(){
+  applyHunterGear(hero,{head:equippedItem("head"),body:equippedItem("body"),
+    arm:equippedItem("arm"),foot:equippedItem("foot"),weapon:currentWeaponItem()});
+  /* GLB 版兩件武器同掛右手：跟 palette 顯示其中一件（程序版冇呢步） */
+  var w=currentWeaponItem();
+  setGlbWeaponVisibility(w?w.weaponType:null);
+}
 export function applyEquipment(full){
+  refreshHeroGear();
   var st=derivedStats();
   var hpRatio=P.maxHp?P.hp/P.maxHp:1,weRatio=P.maxWe?P.we/P.maxWe:1;
   P.maxHp=st.maxHp;P.maxWe=st.maxWe;P.def=st.def;
@@ -115,7 +166,7 @@ export function enterLobby(){
   $("waveLabel").textContent="獵人總部 HUNTER HQ";
   $("remainLabel").textContent="任務";$("killLabel").textContent="已完成";
   $("remainNum").textContent="—";$("timerNum").textContent="--:--";
-  $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E</b> 轉鏡頭<br>行近櫃台㩒 <b>E</b> 互動 ・ 中間接任務 ・ 左邊換裝</div>";
+  $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E</b> 轉鏡頭<br>行近櫃台㩒 <b>E</b> 互動 ・ 中間接任務 ・ 左邊換裝<br><b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3</div>";
   showBanner("獵人總部","去任務櫃台接任務 ・ 換裝終端換裝",false,2200);
   updateHUD(true);
 }
@@ -153,7 +204,8 @@ export function startQuest(questId){
   $("hud").classList.remove("hidden");
   $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E / ←→</b> 轉鏡頭<br>"+
     "<b>左鍵</b> 普攻（手炮長按蓄力 / 光劍三段）・ <b>Tab/Z/滾輪</b> 切換武器 palette<br>"+
-    "<b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> Sub Tank</div>";
+    "<b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> Sub Tank<br>"+
+    "<b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3</div>";
   startWave(1);
   lockPointer();
 }

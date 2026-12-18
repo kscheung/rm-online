@@ -40,6 +40,7 @@ npm install     # 安裝依賴
 npm run dev     # 開發伺服器（Vite，熱更新）
 npm run build   # typecheck + 生產 build，輸出去 dist/
 npm run preview # 預覽 build 結果
+npm run preview:file # build + inline 成單檔預覽（../rm-online-vs-preview.html，有 GLB 自動注入）
 npm run typecheck
 ```
 
@@ -61,7 +62,8 @@ src/
     audio.ts                WebAudio 合成音效
     scene.ts                Three.js setup、toon material、描邊
     arena.ts                工廠競技場
-    characters.ts           角色 / 敵人 / Boss 程序建模
+    characters.ts           角色 / 敵人 / Boss 程序建模（武器 builder 同 GLB 版共用）
+    glbHunter.ts            Mixamo GLB Hunter 接入（載入 / mixer 混合 / cel / 武器掛骨，冇 GLB fallback 程序版）
     fx.ts                   粒子、弧光、彈道池等特效
     state.ts                遊戲狀態、波次流程、開始/結束
     input.ts                鍵盤 / 滑鼠 / 觸控輸入
@@ -118,6 +120,70 @@ Source 揀 **GitHub Actions**。之後每次 push 都會自動更新
   使用回復 HP 40；快捷格可以喺背包自行安排邊格放邊種補品。
 - 背包滿：掉落照入庫（超格顯示 + 警示），唔會唔見物品；
   卸下裝備嗰陣背包滿就唔俾卸，要先整理。
+
+## 人物建模 pipeline
+
+角色模型全部喺 `src/game/characters.ts` 以程序幾何砌（圓柱/球/錐/
+斜切盒），cel shading + 黑色描邊喺 `scene.ts` 嘅 `part()` 統一加。
+Hunter 係模組化骨架 builder，之後新角色 / Boss 跟同一套做法：
+
+- **骨架層級**（`buildHunter()`，節點名喺 `refs.bones`）：
+  `grp → hips → legL/legR → kneeL/kneeR → ankleL/ankleR`；
+  `hips → spine → chest（refs.torso）→ head`；
+  `chest → armL/armR（肩）→ elL/elR（肘）→ wristL/wristR（腕）`。
+  部件 mesh 掛喺對應關節節點，動作只驅動節點旋轉
+  （`player.ts` `animateHero`：hips bob、chest 扭腰、膝/踝跑步循環），
+  唔好逐件 mesh 散郁。
+- **方向約定**：角色 forward = +Z（`ry=0` 面向 +Z，
+  forward = (sin ry, cos ry)）。手炮炮管 / 劍刃 built pointing +Z，
+  再繞 X 轉 +90° 貼住前臂軸：手臂垂低指向下，舉臂向前
+  （`arm.rotation.x=-π/2`）正對前方。加新武器跟呢個約定，
+  並量度 8 個 facing 嘅武器軸對 forward 角度（應該 0°）。
+- **部件換色換件**：裝備 overlay 件（頭感應翼、胸甲板、肩甲、
+  足甲殼）預先砌喺正確關節、預設隱藏；`applyHunterGear(built, gear)`
+  按已裝備物品開關 overlay + 用 catalog `color` 染色，武器色入
+  劍刃（光劍）/ 手炮環（手炮）。戰鬥模型（`state.ts`
+  `refreshHeroGear`）同背包預覽（`lobby.ts` `renderPreview`）
+  共用同一 builder，唔好分叉。新裝甲想有外觀差異，就喺對應關節
+  加 overlay 件並登記入 `refs.gear` / `refs.gearMats`。
+- **加新角色 / Boss**：喺 `characters.ts` 加 builder，骨架節點命名
+  跟返上面（hips/spine/chest/head/arm/el/wrist/leg/knee/ankle），
+  動作 code 就可以共用；配色用參數入（參考 `buildBoss(variant)`）。
+  真正精細造型（曲面裝甲、面部、布料）要 Blender 等建模工具出
+  glTF 再入，骨架節點名保持一致就可以接返現有動作。
+- **效能**：每件 part 自動加描邊 mesh，mesh 數約係部件數 ×2；
+  Hunter 而家約 140 mesh（含隱藏 overlay）。加部件留意總數，
+  細件裝飾可以 `outline:false`。
+- **Mixamo 真人動作（接入已預備好）**：`tools/mixamo-to-glb.mjs`
+  將 Mixamo 角色 + 動作 FBX（放 `assets/mixamo/`，gitignore）
+  合併成 `public/models/hunter.glb`，clip 名跟檔名。game 接入層
+  喺 `src/game/glbHunter.ts`，已經接通：啟動時載入
+  `models/hunter.glb`（相對路徑），成功就用 GLB 模型 + 真人動作
+  取代程序 Hunter（大廳、任務、背包預覽共用），載唔到就靜默
+  fallback 程序版，行為同之前一樣。FBX 齊咗之後嘅確切步驟：
+  1. FBX 放 `assets/mixamo/`：`character.fbx`（With Skin、T-pose）
+     加 `idle/run/jump/fall/slash1/slash2/slash3/spin/shoot/hurt/
+     roll/death.fbx`（Without Skin、In Place、30 FPS）。
+  2. 第一次先 `cd tools && npm install && cd ..`，之後行
+     `npm run mixamo:glb`，輸出 `public/models/hunter.glb`。
+  3. 產生單檔預覽試手感：`npm run preview:file`（build + inline
+     成 `../rm-online-vs-preview.html`，有 GLB 會自動 base64
+     注入，嵌入預覽都載到；冇 GLB 就程序版照行）。
+  4. 正式版唔使改 code：`npm run build` 會將 GLB copy 入
+     `dist/models/`，deploy 後自動用真人動作。
+  狀態對應：待機 idle、跑 run（速度跟移動）、跳 jump、下落 fall、
+  揮劍三段 slash1/2/3、迴旋斬 spin、射擊/蓄力 shoot、受傷 hurt、
+  Dash roll、死亡 death，crossfade 過渡；one-shot clip 會加速
+  播到貼 gameplay 窗口（判定時機唔變），慢動作 x0.3 一齊縮放。
+  缺邊個 clip 就用最接近嗰個頂上（例如 slash2 缺就用 slash1），
+  唔會 crash。模型自動縮放到程序 Hunter 高度（`GLB_TARGET_HEIGHT`
+  3.25）、腳底貼地、面向對齊 +Z，cel shading + 描邊照舊。
+  武器：Mixamo 揮劍/射擊都係右手持械，所以 GLB 版手炮同光劍
+  都掛右手骨（`mixamorigRightHand`），跟 palette 顯示其中一件，
+  方向按 rest pose 前臂量度（武器 +Z 沿前臂，唔靠估骨軸）；
+  程序版維持雙手各一。已知限制：裝甲 overlay 換色換件喺 GLB
+  上冇（冇 overlay 件），武器色（劍刃/手炮環）照舊跟裝備；
+  背包預覽用 GLB clone + idle pose，裝甲外觀同樣唔顯示。
 
 ## 狀態
 

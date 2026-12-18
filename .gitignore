@@ -2,3 +2,8 @@ node_modules/
 dist/
 *.local
 .DS_Store
+# Raw Mixamo FBX: licence forbids redistributing the source files.
+assets/mixamo/*
+!assets/mixamo/.gitkeep
+# Binary GLB cannot go through the UTF-8 snapshot push; hunter.glb.b64 ships instead.
+public/models/hunter.glb

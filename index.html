@@ -37,6 +37,12 @@
     <button class="iconbtn" id="pauseBtn" aria-label="暫停">Ⅱ</button>
   </div>
 
+  <div id="testControls" aria-label="測試模式控制">
+    <div id="testModeBadge" class="hidden">⚠ 測試模式 ON ・ 無敵 / WE ∞</div>
+    <button id="testModeBtn" type="button" aria-pressed="false" title="測試模式：唔扣 HP、WE 無限（F9 或 `）">🧪 測試模式 OFF <span>[F9]</span></button>
+    <button id="slowMotionBtn" type="button" aria-pressed="false" disabled title="慢動作 x0.3（先開測試模式，F10）">🐢 慢動作 x0.3 OFF <span>[F10]</span></button>
+  </div>
+
   <div id="cross">
     <svg viewBox="0 0 92 92">
       <circle cx="46" cy="46" r="30" fill="none" stroke="rgba(0,0,0,.55)" stroke-width="7"/>
@@ -56,7 +62,8 @@
   <div id="hint" class="panel"><div>
     <b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E / ←→</b> 轉鏡頭<br>
     <b>左鍵</b> 普攻（手炮長按蓄力 / 光劍三段）・ <b>Tab/Z/滾輪</b> 切換武器 palette<br>
-    <b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> Sub Tank
+    <b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> Sub Tank<br>
+    <b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3
   </div></div>
 
   <button id="interactPrompt" class="panel hidden"></button>
@@ -90,6 +97,7 @@
       <div><span>Dash 閃避（無敵幀）/ 跳</span><b>Shift / Space</b></div>
       <div><span>大廳互動（接任務 / 換裝 / palette 設定）</span><b>行近㩒 E</b></div>
       <div><span>Sub Tank 回復</span><b>R</b></div>
+      <div><span>測試模式（無敵・WE 無限）/ 慢動作 x0.3</span><b>F9 或 ` / F10</b></div>
     </div>
     <div class="sub" style="font-size:12.5px">💡 攻擊後啱 Timing 再攻擊觸發 <b style="color:#ffd83d">JUST ATTACK</b>，傷害 ×1.5＋回能。普通攻擊命中回復 Weapon Energy。手機可用虛擬搖桿＋按鈕遊玩。</div>
     <button class="bigbtn" id="startBtn">▶ 入獵人總部 ENTER HQ</button>

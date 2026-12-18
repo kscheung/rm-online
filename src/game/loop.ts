@@ -7,17 +7,18 @@ import { arcs, beams, bolts, dmgNums, ghosts, lockRing, parts, projectiles, show
 import { barrels } from './arena';
 import { pickups } from './lobby';
 import { frameHUD, updateHUD } from './hud';
+import { glbInfo, isGlbActive } from './glbHunter';
 import { updateKeyboardCamera } from './input';
 import { bindLobbyUI, lobbyFadeables, openLoadout, renderLoadout, updateInteract, updatePickups } from './lobby';
 import { animateHero, updateLock, updatePlayer } from './player';
 import { updateProjectiles, updateShockwaves } from './projectiles';
 import { camera, renderer, scene } from './scene';
-import { G, P, applyEquipment, currentQuest, endGame, enemies, enterLobby, hero, pruneEnemies, spawnEnemy, startQuest, startWave } from './state';
+import { G, P, TEST_SLOW_SCALE, applyEquipment, currentQuest, endGame, enemies, enterLobby, hero, pruneEnemies, setSlowMotion, setTestMode, spawnEnemy, startQuest, startWave, testTimeScale, toggleSlowMotion, toggleTestMode } from './state';
 import { EQUIPMENT_CATALOG } from './equipment';
 import { SKILL_CATALOG } from './skills';
 import { QUESTS } from './quests';
 import { SAVE, consumeItem, currentPalette, currentWeaponItem, equipInstance, grantItem, setPaletteSkill, setPaletteWeapon, setSubpalette, skillUnlocked, switchPalette, unequipSlot } from './save';
-import { trySkill, trySwitchPalette, useSubpalette } from './player';
+import { ANIM, trySkill, trySwitchPalette, useSubpalette } from './player';
 import { damageEnemy, damagePlayer } from './damage';
 import { $, REDUCED, clamp, lerp, rand } from './util';
 
@@ -317,12 +318,15 @@ export function loop(now){
   requestAnimationFrame(loop);
   try{
     var rawDt=Math.min(.05,(now-lastT)/1000);lastT=now;
-    var dt=rawDt;
-    if(G.hitstop>0){G.hitstop-=rawDt;dt=rawDt*.12}
-    G.shake=Math.max(0,G.shake-rawDt*1.7);
+    /* 測試模式慢動作：成個 game 一齊慢（玩家/敵人/投射物/特效/計時），
+       鏡頭跟隨同鍵盤轉鏡保持即時反應，方便睇清楚動作 */
+    var dt=rawDt*testTimeScale();
+    if(G.hitstop>0){G.hitstop-=dt;dt*=.12}
+    if(G.mode!=="paused")G.animTime+=dt;
+    G.shake=Math.max(0,G.shake-dt*1.7);
     if(G.mode==="playing"){
       G.time+=dt;
-      updateKeyboardCamera(dt);
+      updateKeyboardCamera(rawDt);
       updatePlayer(dt);
       enemies.forEach(function(e){if(e.alive)updateEnemy(e,dt)});
       pruneEnemies();
@@ -332,20 +336,21 @@ export function loop(now){
       updateLock();
       frameHUD(dt);
     }else if(G.mode==="lobby"){
-      if(!G.uiOpen){updateKeyboardCamera(dt);updatePlayer(dt)}
+      if(!G.uiOpen){updateKeyboardCamera(rawDt);updatePlayer(dt)}
       updateInteract();
       frameHUD(dt);
     }else if(G.mode==="ending"){
       G.time+=dt;
-      if(P.dead){hero.grp.rotation.x=lerp(hero.grp.rotation.x,-Math.PI/2.3,dt*3);
+      if(isGlbActive())animateHero(dt,0,0); /* GLB：death clip 倒地，唔再轉成個 grp */
+      else if(P.dead){hero.grp.rotation.x=lerp(hero.grp.rotation.x,-Math.PI/2.3,dt*3);
         hero.grp.position.y=lerp(hero.grp.position.y,.35,dt*3)}
       updateProjectiles(dt);updateShockwaves(dt);
-      G.endTimer-=rawDt;
+      G.endTimer-=dt;
       if(G.endTimer<=0)endGame(G.victory);
     }
     updatePickups(dt);
     updateParticles(dt);updateGhosts(dt);updateArcs(dt);updateBolts(dt);updateBeams(dt);
-    updateDmgNums(rawDt);
+    updateDmgNums(dt);
     updateCamera(rawDt);
     renderer.render(scene,camera);
   }catch(err){
@@ -371,12 +376,15 @@ window.__RM_TEST__={G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_
   setPaletteWeapon:setPaletteWeapon,setPaletteSkill:setPaletteSkill,
   setSubpalette:setSubpalette,skillUnlocked:skillUnlocked,
   enterLobby:enterLobby,startQuest:startQuest,currentQuest:currentQuest,
+  setTestMode:setTestMode,toggleTestMode:toggleTestMode,
+  setSlowMotion:setSlowMotion,toggleSlowMotion:toggleSlowMotion,
+  testTimeScale:testTimeScale,TEST_SLOW_SCALE:TEST_SLOW_SCALE,
   applyEquipment:applyEquipment,damageEnemy:damageEnemy,damagePlayer:damagePlayer,
   grantItem:grantItem,consumeItem:consumeItem,equipInstance:equipInstance,
   unequipSlot:unequipSlot,openLoadout:openLoadout,renderLoadout:renderLoadout,
-  scene:scene,hero:hero,camera:camera,updateCamera:updateCamera,
+  scene:scene,hero:hero,camera:camera,updateCamera:updateCamera,ANIM:ANIM,glbInfo:glbInfo,
   camObstacleDist:camObstacleDist,camWallDist:camWallDist,
-  fadeState:fadeState,updateOcclusionFade:updateOcclusionFade,
+  fadeState:fadeState,updateOcclusionFade:updateOcclusionFade,animateHero:animateHero,updatePlayer:updatePlayer,renderer:renderer,loop:loop,
   fx:{projectiles:projectiles,wavesFx:wavesFx,arcs:arcs,bolts:bolts,beams:beams,
     ghosts:ghosts,parts:parts,dmgNums:dmgNums,telegraph:telegraph,lockRing:lockRing},
   barrels:function(){return barrels},pickups:function(){return pickups},

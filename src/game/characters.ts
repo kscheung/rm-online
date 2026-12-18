@@ -2,83 +2,200 @@
 // 由單檔 prototype 機械拆分而來，行為與原版一致；型別逐步補上。
 import * as THREE from 'three';
 import { BLUE, CYAN, DBLUE, RED, SKIN, WHITE, YELLOW } from './data';
-import { box, cone, cyl, glowMat, part, sph } from './scene';
+import { OUTLINE_MAT, box, cone, cyl, glowMat, part, sph, toon } from './scene';
 
 /* ================= CHARACTER FACTORIES (procedural, original) ================= */
+/* ================= HUNTER MODEL PIPELINE =================
+   模組化骨架 builder：之後新角色/Boss 跟同一套做法（見 README
+   「人物建模 pipeline」）。骨架係層級節點，動作只驅動節點旋轉：
+     grp
+     └ hips ─┬ legL/legR（hip 關節）─ kneeL/kneeR ─ ankleL/ankleR
+             └ spine ─ chest（=refs.torso，扭腰/前傾）─┬ head
+                                                        ├ armL（shoulder）─ elL ─ wristL（光劍）
+                                                        └ armR（shoulder）─ elR ─ wristR（手炮）
+   方向約定：角色 forward = +Z（ry=0 面向 +Z，forward=(sin ry, cos ry)）。
+   手炮炮管/劍刃 built pointing +Z 再繞 X 轉 +90° 貼住前臂軸：
+   手臂垂低時指向下，舉臂向前（rotation.x=-90°）時正對前方。
+   裝備換色換件：gear overlay 件預先砌喺正確關節、預設隱藏，
+   applyHunterGear() 按已裝備物品開關 + 染 catalog color；
+   戰鬥模型同背包預覽共用呢個 builder，唔好分叉。 */
+/* 武器 builder（程序 Hunter 同 GLB Hunter 共用，唔好分叉）：
+   grp 本地 +Z = 劍刃/炮管方向，+Y = 手炮頂鰭方向；
+   掛邊度、點轉由 caller 決定（程序版 rotation.x=+90° 貼前臂；
+   GLB 版 glbHunter.ts 按手骨世界方向計 quaternion）。 */
+export function buildSaberHilt(){
+  var hilt=new THREE.Group();var refs={};
+  part(hilt,cyl(.065,.075,.34,10),0x33415e,0,0,0,{rx:Math.PI/2});
+  part(hilt,cyl(.1,.1,.07,10),YELLOW,0,0,.2,{rx:Math.PI/2});       /* guard ring */
+  var blade=part(hilt,cyl(.012,.07,1.55,8),0x51ff8a,0,0,.98,{rx:Math.PI/2,mat:glowMat(0x51ff8a,.92),outline:false,shadow:false});
+  blade.visible=false;refs.blade=blade;
+  var bladeCore=part(hilt,cyl(.006,.032,1.5,6),0xffffff,0,0,.96,{rx:Math.PI/2,mat:glowMat(0xffffff,.95),outline:false,shadow:false});
+  bladeCore.visible=false;refs.bladeCore=bladeCore;
+  return {grp:hilt,refs:refs};
+}
+export function buildBuster(){
+  var buster=new THREE.Group();var refs={};
+  refs.busterBody=part(buster,cyl(.27,.33,.9,16),BLUE,0,-.06,.16,{rx:Math.PI/2});
+  refs.busterRing=part(buster,cyl(.33,.33,.2,16),CYAN,0,-.06,.5,{rx:Math.PI/2});
+  part(buster,cyl(.18,.18,.14,14),0x14213d,0,-.06,.66,{rx:Math.PI/2,outline:false});
+  part(buster,box(.18,.16,.56),YELLOW,0,.26,.08);                  /* top fin */
+  refs.muzzle=new THREE.Object3D();refs.muzzle.position.set(0,-.06,.78);buster.add(refs.muzzle);
+  var orb=new THREE.Mesh(sph(.2,14,10),glowMat(0x9be9ff,.95));orb.visible=false;refs.muzzle.add(orb);refs.chargeOrb=orb;
+  var orb2=new THREE.Mesh(sph(.32,14,10),glowMat(0x1e9bff,.4));orb2.visible=false;refs.muzzle.add(orb2);refs.chargeHalo=orb2;
+  return {grp:buster,refs:refs};
+}
 export function buildHunter(){
-  var g=new THREE.Group();var refs={};
-  /* legs: pivot groups at hips */
+  var g=new THREE.Group();var refs={bones:{},gear:{},gearMats:{}};
+  function joint(parent,name,x,y,z){
+    var j=new THREE.Group();j.position.set(x,y,z);j.name=name;
+    parent.add(j);refs.bones[name]=j;return j;
+  }
+  /* ---- hips / pelvis ---- */
+  /* hips 高度按腳底量度定：腿鏈 hip(-.06)->knee(-.66)->ankle(-.6)，
+     鞋底連描邊最低點喺 ankle 下方約 .243，hips=1.58 先至啱啱貼地
+     （1.42 嗰陣成隻腳沉咗約 .15 入地）。改腿長/鞋要重新量度。 */
+  var hips=joint(g,"hips",0,1.58,0);refs.hips=hips;
+  part(hips,box(.72,.34,.46),DBLUE,0,.02,0);                       /* pelvis armor */
+  part(hips,box(.76,.13,.5),YELLOW,0,.2,0);                        /* belt */
+  part(hips,box(.3,.2,.1),CYAN,0,.02,.26);                         /* codpiece plate */
+  part(hips,sph(.13,12,10),DBLUE,-.34,-.02,0);                     /* hip joints */
+  part(hips,sph(.13,12,10),DBLUE,.34,-.02,0);
+  /* ---- legs: hip -> knee -> ankle ---- */
   function leg(side){
-    var hip=new THREE.Group();hip.position.set(.27*side,1.02,0);g.add(hip);
-    part(hip,cyl(.21,.18,.52,12),CYAN,0,-.26,0);                 /* thigh */
-    part(hip,sph(.24,12,10),DBLUE,0,-.52,.02);                    /* knee */
-    part(hip,cyl(.3,.24,.5,12),BLUE,0,-.76,0);                    /* shin armor */
-    part(hip,box(.42,.3,.78),BLUE,0,-1.0,.14);                    /* big boot */
-    part(hip,box(.44,.13,.82),WHITE,0,-1.13,.14);                 /* sole */
+    var s=side<0?"L":"R";
+    var hip=joint(hips,"leg"+s,.25*side,-.06,0);
+    part(hip,cyl(.19,.15,.62,12),CYAN,0,-.3,0);                    /* thigh */
+    part(hip,box(.3,.42,.12),BLUE,0,-.28,.17,{rx:.08});            /* thigh plate */
+    var knee=joint(hip,"knee"+s,0,-.66,0);
+    part(knee,sph(.17,12,10),DBLUE,0,0,.03);                       /* knee pad */
+    part(knee,cone(.13,.3,8),CYAN,0,-.02,.16,{rx:Math.PI/2});      /* knee spike */
+    part(knee,cyl(.23,.17,.56,12),BLUE,0,-.3,-.02);                /* shin armor */
+    part(knee,box(.3,.44,.1),CYAN,0,-.3,.16);                      /* shin plate */
+    var ankle=joint(knee,"ankle"+s,0,-.6,0);
+    part(ankle,box(.36,.24,.72),BLUE,0,-.06,.13);                  /* boot */
+    part(ankle,cone(.16,.34,8),BLUE,0,-.08,.52,{rx:Math.PI/2});    /* toe cap */
+    part(ankle,box(.38,.1,.76),WHITE,0,-.19,.13);                  /* sole */
+    /* foot gear overlay（疾風足甲）：足甲殼 + 翼片 */
+    var fg=new THREE.Group();ankle.add(fg);fg.visible=false;
+    var fm=toon(0x51ff8a);refs.gearMats["foot"+s]=fm;
+    var shell=new THREE.Mesh(box(.42,.28,.8),fm);shell.position.set(0,-.03,.13);
+    shell.castShadow=true;fg.add(shell);
+    var ol=new THREE.Mesh(box(.42,.28,.8),OUTLINE_MAT);ol.scale.setScalar(1.055);shell.add(ol);
+    [-1,1].forEach(function(w){
+      var wing=new THREE.Mesh(cone(.09,.42,6),fm);
+      wing.position.set(.24*w,.08,-.18);wing.rotation.z=w*1.15;wing.rotation.x=-.5;
+      wing.castShadow=true;fg.add(wing);
+    });
+    refs.gear["foot"+s]=fg;
     return hip;
   }
   refs.legL=leg(-1);refs.legR=leg(1);
-  /* torso */
-  var torso=new THREE.Group();torso.position.y=1.02;g.add(torso);refs.torso=torso;
-  part(torso,box(.78,.42,.5),DBLUE,0,.14,0);                      /* pelvis */
-  part(torso,box(.86,.16,.54),YELLOW,0,.34,0);                    /* belt */
-  part(torso,box(.62,.5,.44),WHITE,0,.66,0);                      /* abs */
-  var chest=part(torso,box(1.06,.78,.66),BLUE,0,1.18,0);          /* chest armor */
-  part(torso,box(.9,.5,.14),CYAN,0,1.24,.34);                     /* chest plate */
-  part(torso,new THREE.OctahedronGeometry(.17),RED,0,1.3,.46,{emissive:0x660011}); /* core gem */
-  part(torso,box(.7,.9,.3),DBLUE,0,1.1,-.48);                     /* backpack */
-  part(torso,cyl(.13,.13,.7,10),CYAN,-.24,1.72,-.48,{mat:glowMat(CYAN,.85),outline:false,shadow:false});
-  part(torso,cyl(.13,.13,.7,10),CYAN,.24,1.72,-.48,{mat:glowMat(CYAN,.85),outline:false,shadow:false});
-  /* head + helmet */
-  var head=new THREE.Group();head.position.y=1.86;torso.add(head);refs.head=head;
-  part(head,sph(.4,20,16),SKIN,0,.08,.03);                        /* face */
-  part(head,sph(.46,20,14),BLUE,0,.2,-.04,{sy:.92});              /* helmet shell */
-  part(head,box(.2,.62,.5),WHITE,0,.34,.1,{rx:-.25});             /* white crest stripe */
-  part(head,new THREE.OctahedronGeometry(.16),RED,0,.34,.42,{emissive:0x770013}); /* forehead gem */
-  part(head,cyl(.17,.17,.14,14),YELLOW,-.44,.1,0,{rz:Math.PI/2}); /* ear pods */
-  part(head,cyl(.17,.17,.14,14),YELLOW,.44,.1,0,{rz:Math.PI/2});
-  part(head,box(.13,.2,.05),0x14213d,-.15,.1,.4,{outline:false}); /* eyes */
-  part(head,box(.13,.2,.05),0x14213d,.15,.1,.4,{outline:false});
-  part(head,box(.2,.05,.05),0x9a5b3c,0,-.13,.4,{outline:false});  /* mouth */
-  /* left arm + saber hilt */
+  refs.kneeL=refs.bones.kneeL;refs.kneeR=refs.bones.kneeR;
+  refs.ankleL=refs.bones.ankleL;refs.ankleR=refs.bones.ankleR;
+  /* ---- spine -> chest ---- */
+  var spine=joint(hips,"spine",0,.22,0);refs.spine=spine;
+  part(spine,cyl(.26,.3,.34,12),WHITE,0,.12,0);                    /* abs */
+  part(spine,box(.44,.3,.1),DBLUE,0,.12,.24);                      /* ab plate */
+  var chest=joint(spine,"chest",0,.34,0);refs.chest=chest;refs.torso=chest;
+  part(chest,box(.92,.62,.56),BLUE,0,.2,0);                        /* chest armor */
+  part(chest,box(.78,.44,.12),CYAN,0,.24,.3,{rx:-.06});            /* chest plate */
+  part(chest,box(.5,.16,.1),WHITE,0,.46,.3);                       /* collar plate */
+  part(chest,new THREE.OctahedronGeometry(.15),RED,0,.26,.4,{emissive:0x660011}); /* core gem */
+  part(chest,box(.62,.78,.26),DBLUE,0,.16,-.42);                   /* backpack */
+  part(chest,cyl(.11,.11,.62,10),CYAN,-.2,.72,-.42,{mat:glowMat(CYAN,.85),outline:false,shadow:false});
+  part(chest,cyl(.11,.11,.62,10),CYAN,.2,.72,-.42,{mat:glowMat(CYAN,.85),outline:false,shadow:false});
+  /* body gear overlay（強化裝甲胸甲）：加厚胸板 + 肩後翼 */
+  var bg=new THREE.Group();chest.add(bg);bg.visible=false;
+  var bm=toon(0x19c8ff);refs.gearMats.body=bm;
+  var bplate=new THREE.Mesh(box(1.02,.7,.16),bm);bplate.position.set(0,.2,.34);
+  bplate.castShadow=true;bg.add(bplate);
+  var bol=new THREE.Mesh(box(1.02,.7,.16),OUTLINE_MAT);bol.scale.setScalar(1.05);bplate.add(bol);
+  [-1,1].forEach(function(w){
+    var fin=new THREE.Mesh(cone(.14,.66,6),bm);
+    fin.position.set(.42*w,.62,-.42);fin.rotation.z=-w*.5;fin.castShadow=true;bg.add(fin);
+  });
+  refs.gear.body=bg;
+  /* ---- head ---- */
+  var head=joint(chest,"head",0,.56,0);refs.head=head;
+  part(head,cyl(.13,.15,.18,10),SKIN,0,-.02,0);                    /* neck */
+  part(head,sph(.31,20,16),SKIN,0,.2,.02,{sy:1.08});               /* face */
+  part(head,sph(.36,20,14),BLUE,0,.3,-.05,{sy:.94});               /* helmet shell */
+  part(head,box(.16,.5,.42),WHITE,0,.48,.02,{rx:-.3});             /* crest stripe */
+  part(head,cone(.09,.4,6),CYAN,0,.62,-.14,{rx:-.55});             /* crest fin */
+  part(head,new THREE.OctahedronGeometry(.13),RED,0,.4,.32,{emissive:0x770013}); /* forehead gem */
+  part(head,cyl(.14,.14,.12,14),YELLOW,-.35,.22,0,{rz:Math.PI/2}); /* ear pods */
+  part(head,cyl(.14,.14,.12,14),YELLOW,.35,.22,0,{rz:Math.PI/2});
+  part(head,box(.1,.16,.04),0x14213d,-.12,.22,.31,{outline:false}); /* eyes */
+  part(head,box(.1,.16,.04),0x14213d,.12,.22,.31,{outline:false});
+  part(head,box(.16,.04,.04),0x9a5b3c,0,.02,.3,{outline:false});   /* mouth */
+  /* head gear overlay（冰晶感應頭盔）：感應翼 + 額前晶體 */
+  var hg=new THREE.Group();head.add(hg);hg.visible=false;
+  var hm=toon(0x8fe8ff);refs.gearMats.head=hm;
+  [-1,1].forEach(function(w){
+    var fin=new THREE.Mesh(cone(.1,.62,6),hm);
+    fin.position.set(.4*w,.42,-.06);fin.rotation.z=-w*.85;fin.castShadow=true;hg.add(fin);
+    var fol=new THREE.Mesh(cone(.1,.62,6),OUTLINE_MAT);fol.scale.setScalar(1.08);fin.add(fol);
+  });
+  var hgem=new THREE.Mesh(new THREE.OctahedronGeometry(.17),hm);
+  hgem.position.set(0,.52,.26);hgem.castShadow=true;hg.add(hgem);
+  refs.gear.head=hg;
+  /* ---- arms: shoulder -> elbow -> wrist ---- */
   function arm(side){
-    var sh=new THREE.Group();sh.position.set(.68*side,1.42,0);torso.add(sh);
-    part(sh,sph(.34,16,12),BLUE,0,.02,0);                         /* shoulder pad */
-    part(sh,cyl(.17,.15,.5,12),CYAN,0,-.36,0);
-    var el=new THREE.Group();el.position.y=-.62;sh.add(el);
-    part(el,cyl(.21,.18,.48,12),BLUE,0,-.22,0);                   /* forearm */
-    return {sh:sh,el:el};
+    var s=side<0?"L":"R";
+    var sh=joint(chest,"arm"+s,.6*side,.4,0);
+    part(sh,sph(.3,16,12),BLUE,0,.04,0,{sy:.9});                   /* shoulder pad */
+    part(sh,cone(.16,.34,8),CYAN,.1*side,.3,0,{rz:-side*.35});     /* shoulder spike */
+    part(sh,cyl(.15,.13,.48,12),CYAN,0,-.3,0);                     /* upper arm */
+    var el=joint(sh,"el"+s,0,-.56,0);
+    part(el,sph(.15,12,10),DBLUE,0,0,0);                           /* elbow */
+    part(el,cyl(.19,.16,.46,12),BLUE,0,-.24,0);                    /* forearm armor */
+    var wr=joint(el,"wrist"+s,0,-.5,0);
+    /* arm gear overlay（動力臂甲）：肩甲加大 + 前臂護板 */
+    var ag=new THREE.Group();sh.add(ag);ag.visible=false;
+    var am=toon(0xffd83d);refs.gearMats["arm"+s]=am;
+    var pad=new THREE.Mesh(sph(.38,16,12),am);pad.position.set(.04*side,.08,0);
+    pad.scale.y=.85;pad.castShadow=true;ag.add(pad);
+    var aol=new THREE.Mesh(sph(.38,16,12),OUTLINE_MAT);aol.scale.setScalar(1.055);pad.add(aol);
+    var guard=new THREE.Mesh(box(.3,.5,.12),am);guard.position.set(0,-.8,.17);
+    guard.castShadow=true;ag.add(guard);
+    refs.gear["arm"+s]=ag;
+    return {sh:sh,el:el,wr:wr};
   }
-  var aL=arm(-1);refs.armL=aL.sh;refs.elL=aL.el;
-  part(aL.el,sph(.19,12,10),WHITE,0,-.52,0);                      /* fist */
-  var hilt=new THREE.Group();hilt.position.set(0,-.55,.05);aL.el.add(hilt);refs.hilt=hilt;
-  /* Hilt/blade parts below are built pointing +Z. Rotate the group +90deg about X
-     (same trick as the Buster) so the blade axis lies along the forearm: pointing
-     down past the fist when the arm hangs, and straight ahead when the arm is
-     raised forward for a slash — instead of sticking out sideways from the wrist. */
-  hilt.rotation.x=Math.PI/2;
-  part(hilt,cyl(.07,.08,.34,10),0x33415e,0,0,0,{rx:Math.PI/2});
-  var blade=part(hilt,cyl(.015,.075,1.55,8),0x51ff8a,0,0,.95,{rx:Math.PI/2,mat:glowMat(0x51ff8a,.92),outline:false,shadow:false});
-  blade.visible=false;refs.blade=blade;
-  var bladeCore=part(hilt,cyl(.008,.035,1.5,6),0xffffff,0,0,.93,{rx:Math.PI/2,mat:glowMat(0xffffff,.95),outline:false,shadow:false});
-  bladeCore.visible=false;refs.bladeCore=bladeCore;
-  /* right arm = Buster cannon */
-  var aR=arm(1);refs.armR=aR.sh;refs.elR=aR.el;
-  var buster=new THREE.Group();buster.position.set(0,-.5,0);aR.el.add(buster);refs.buster=buster;
-  /* Barrel parts below are built pointing +Z. Rotate the group +90deg about X so
-     the barrel axis lies along the forearm (-Y when the arm hangs). When aiming
-     raises the arm -90deg, the two cancel and the barrel points straight ahead
-     (+Z, character forward) instead of up at the sky. */
-  buster.rotation.x=Math.PI/2;
-  part(buster,cyl(.3,.36,.95,16),BLUE,0,-.1,.18,{rx:Math.PI/2});
-  part(buster,cyl(.36,.36,.22,16),CYAN,0,-.1,.52,{rx:Math.PI/2});
-  part(buster,cyl(.2,.2,.14,14),0x14213d,0,-.1,.68,{rx:Math.PI/2,outline:false});
-  part(buster,box(.2,.18,.6),YELLOW,0,.24,.1);
-  refs.muzzle=new THREE.Object3D();refs.muzzle.position.set(0,-.1,.8);buster.add(refs.muzzle);
-  var orb=new THREE.Mesh(sph(.2,14,10),glowMat(0x9be9ff,.95));orb.visible=false;refs.muzzle.add(orb);refs.chargeOrb=orb;
-  var orb2=new THREE.Mesh(sph(.32,14,10),glowMat(0x1e9bff,.4));orb2.visible=false;refs.muzzle.add(orb2);refs.chargeHalo=orb2;
+  var aL=arm(-1);refs.armL=aL.sh;refs.elL=aL.el;refs.wristL=aL.wr;
+  part(aL.wr,sph(.17,12,10),WHITE,0,-.06,0);                       /* fist */
+  var saber=buildSaberHilt();var hilt=saber.grp;
+  hilt.position.set(0,-.08,.04);aL.wr.add(hilt);refs.hilt=hilt;
+  hilt.rotation.x=Math.PI/2; /* blade +Z -> 沿前臂，舉臂時正對前方 */
+  refs.blade=saber.refs.blade;refs.bladeCore=saber.refs.bladeCore;
+  var aR=arm(1);refs.armR=aR.sh;refs.elR=aR.el;refs.wristR=aR.wr;
+  var busterBuilt=buildBuster();var buster=busterBuilt.grp;
+  buster.position.set(0,-.02,0);aR.wr.add(buster);refs.buster=buster;
+  buster.rotation.x=Math.PI/2; /* barrel +Z -> 沿前臂，瞄準時正對前方 */
+  refs.busterBody=busterBuilt.refs.busterBody;
+  refs.busterRing=busterBuilt.refs.busterRing;
+  refs.muzzle=busterBuilt.refs.muzzle;
+  refs.chargeOrb=busterBuilt.refs.chargeOrb;
+  refs.chargeHalo=busterBuilt.refs.chargeHalo;
   g.traverse(function(m){if(m.isMesh)m.castShadow=true});
   return {grp:g,refs:refs};
+}
+/* 裝備換色換件：gear = {head,body,arm,foot,weapon}，每項係
+   equipment catalog 物品或者 null。overlay 件開關 + 染物品 color；
+   武器色入劍刃（光劍）/ 手炮環（手炮）。戰鬥同預覽共用。 */
+export function applyHunterGear(built,gear){
+  var r=built.refs;gear=gear||{};
+  function slot(name,item,matKeys,grpKeys){
+    grpKeys.forEach(function(k){if(r.gear[k])r.gear[k].visible=!!item});
+    if(item)matKeys.forEach(function(k){
+      if(r.gearMats[k])r.gearMats[k].color.setHex(item.color)});
+  }
+  slot("head",gear.head,["head"],["head"]);
+  slot("body",gear.body,["body"],["body"]);
+  slot("arm",gear.arm,["armL","armR"],["armL","armR"]);
+  slot("foot",gear.foot,["footL","footR"],["footL","footR"]);
+  var w=gear.weapon;
+  if(w&&w.weaponType==="saber")r.blade.material.color.setHex(w.color);
+  if(w&&w.weaponType==="buster")r.busterRing.material.color.setHex(w.color);
 }
 
 export function buildMelee(){ /* red saw-blade trooper */

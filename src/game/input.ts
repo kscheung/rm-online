@@ -4,7 +4,7 @@ import { audioInit, toggleMute } from './audio';
 import { closePanels, tryInteract } from './lobby';
 import { normalAttackDown, normalAttackUp, tryDash, tryHeal, tryJump, tryPaletteIndex, trySkill, trySwitchPalette, useSubpalette } from './player';
 import { renderer } from './scene';
-import { G, enableDragMode, enterLobby, lockPointer, pauseGame, resumeGame, showCamHint, startQuest } from './state';
+import { G, enableDragMode, enterLobby, lockPointer, pauseGame, resumeGame, showCamHint, startQuest, toggleSlowMotion, toggleTestMode } from './state';
 import { $, clamp } from './util';
 
 /* ================= INPUT ================= */
@@ -13,6 +13,8 @@ export var joyVec={x:0,y:0};
 addEventListener("keydown",function(e){
   if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Tab"].indexOf(e.code)>=0)e.preventDefault();
   if(e.repeat)return;keys[e.code]=true;audioInit();
+  if(e.code==="F9"||e.code==="Backquote"){e.preventDefault();toggleTestMode();return}
+  if(e.code==="F10"){e.preventDefault();toggleSlowMotion();return}
   if(G.mode==="title"&&(e.code==="Enter"||e.code==="Space")){enterLobby();return}
   if(G.mode==="over"&&e.code==="Enter"){enterLobby();return}
   if(e.code==="Escape"&&G.uiOpen){closePanels();return}
@@ -151,6 +153,10 @@ $("restartBtn1").addEventListener("click",startQuest);
 $("pauseLobbyBtn").addEventListener("click",enterLobby);
 $("pauseBtn").addEventListener("click",function(){if(G.mode==="playing")pauseGame()});
 $("muteBtn").addEventListener("click",function(){audioInit();toggleMute()});
+/* 測試模式掣：大廳/任務 HUD 都㩒到（手機 touch 一樣）；㩒完 blur，
+   避免之後㩒 Space 跳嗰陣 focus 喺掣上面再觸發一次 click */
+$("testModeBtn").addEventListener("click",function(e){audioInit();toggleTestMode();e.currentTarget.blur()});
+$("slowMotionBtn").addEventListener("click",function(e){audioInit();toggleSlowMotion();e.currentTarget.blur()});
 /* palette bar 掣委派：技能格 / subpalette / palette 組指示 */
 $("paletteBar").addEventListener("click",function(e){
   var t=e.target.closest?e.target.closest("[data-skill],[data-sub],[data-palette]"):null;

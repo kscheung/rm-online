@@ -12,7 +12,7 @@ export function updateHUD(force){
   $("hpfill").className="fill"+(P.hp<=30?" low":"");
   $("hpnum").textContent=Math.ceil(P.hp)+"/"+P.maxHp;
   $("wefill").style.transform="scaleX("+clamp(P.we/P.maxWe,0,1)+")";
-  $("wenum").textContent=Math.floor(P.we)+"/"+P.maxWe;
+  $("wenum").textContent=G.testMode?"∞/"+P.maxWe:Math.floor(P.we)+"/"+P.maxWe;
   var th="";for(var i=0;i<2;i++)th+='<span class="tank'+(i<P.tanks?"":" used")+'"></span>';
   $("tanks").innerHTML=th;
   renderPaletteBar();
@@ -48,11 +48,11 @@ export function renderPaletteBar(){
   var pal=currentPalette(),w=currentWeaponItem();
   var sig=SAVE.activePalette+"|"+(w?w.id:"-")+"|"+pal.skills.join(",")+"|"+
     pal.skills.map(function(sid){
-      var sk=sid&&SKILL_BY_ID[sid];return sk?(P.we>=sk.cost?1:0):"-";
+      var sk=sid&&SKILL_BY_ID[sid];return sk?((G.testMode||P.we>=sk.cost)?1:0):"-";
     }).join("")+"|"+
     SAVE.palettes.map(function(p){return p.weapon?p.weapon.id:"-"}).join(",")+"|"+
     SAVE.subpalette.map(function(id){
-      return id?id+":"+consumableCount(id):"-"}).join(",")+"|"+G.mode;
+      return id?id+":"+consumableCount(id):"-"}).join(",")+"|"+G.mode+"|"+(G.testMode?"test":"");
   if(sig===paletteSig)return;
   paletteSig=sig;
   var groups=SAVE.palettes.map(function(p,i){
@@ -73,13 +73,13 @@ export function renderPaletteBar(){
       "' title='技能格 "+(i+1)+" 未配技能（大廳 palette 設定）'>"+
       "<span class='kbd'>"+(i+1)+"</span><div class='ic'>—</div>"+
       "<div class='nm'>未配</div><div class='cost'>大廳設定</div></button>";
-    var cant=P.we<sk.cost;
+    var cant=!G.testMode&&P.we<sk.cost;
     return "<button class='pal-skill"+(cant?" cant":"")+"' data-skill='"+i+
       "' title='"+sk.name+" ・ "+sk.desc+"'>"+
       "<span class='kbd'>"+(i+1)+"</span>"+
       "<div class='ic' style='color:#"+("000000"+(sk.color>>>0).toString(16)).slice(-6)+"'>"+sk.icon+"</div>"+
       "<div class='nm'>"+sk.name+"</div>"+
-      "<div class='cost'>WE "+sk.cost+"</div></button>";
+      "<div class='cost'>WE "+(G.testMode?"∞":sk.cost)+"</div></button>";
   }).join("");
   var subHtml=SAVE.subpalette.map(function(id,i){
     var it=id&&EQUIPMENT_BY_ID[id];

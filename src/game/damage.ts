@@ -67,15 +67,17 @@ export function damageBarrel(b,dmg){
 export function damagePlayer(dmg,fromX,fromZ){
   if(P.dead||P.iframes>0||G.mode!=="playing")return;
   dmg=Math.max(1,Math.round(dmg-P.def)); /* 裝甲防禦減傷，最少 1 */
-  P.hp-=dmg;P.iframes=.75;P.hurtT=.4;P.charging=false;P.chargeT=0;
+  /* 測試模式：唔扣 HP、唔會死；受傷動作/閃爍/擊退照播，方便睇動作 */
+  if(!G.testMode)P.hp-=dmg;
+  P.iframes=.75;P.hurtT=.4;P.charging=false;P.chargeT=0;
   var dx=P.x-fromX,dz=P.z-fromZ,l=Math.hypot(dx,dz)||1;
   P.vx+=dx/l*7;P.vz+=dz/l*7;
-  spawnDmgNum(P.x,P.y+3,P.z,"-"+dmg,"hurt",24);
+  spawnDmgNum(P.x,P.y+3,P.z,G.testMode?"TEST -"+dmg:"-"+dmg,"hurt",24);
   spawnParticles(P.x,P.y+1.5,P.z,18,0xff4757,5,.5,1.1,7,2);
   SFX.hurt();G.shake=Math.max(G.shake,.35);
   var hv=$("hurtvin");hv.style.transition="none";hv.style.opacity=.9;
   requestAnimationFrame(function(){hv.style.transition="opacity .55s";hv.style.opacity=0});
-  if(P.hp<=0){P.hp=0;P.dead=true;G.mode="ending";G.endTimer=2.0;G.victory=false;
+  if(!G.testMode&&P.hp<=0){P.hp=0;P.dead=true;G.mode="ending";G.endTimer=2.0;G.victory=false;
     spawnParticles(P.x,1.5,P.z,80,0x19c8ff,8,1,1.5,7,4);SFX.boom(true);screenFlash(.5);
     showBanner("HUNTER DOWN","裝甲損毀…",true,2200);
   }

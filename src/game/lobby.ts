@@ -6,7 +6,8 @@
 import * as THREE from 'three';
 import { SFX } from './audio';
 import { spawnDmgNum, spawnParticles } from './fx';
-import { buildHunter } from './characters';
+import { applyHunterGear, buildHunter } from './characters';
+import { buildGlbPreview } from './glbHunter';
 import { BACKPACK_CAPACITY, EQUIPMENT_BY_ID, EQUIPMENT_CATALOG, SLOT_NAMES, SLOT_ORDER, equipmentInSlot } from './equipment';
 import { SKILL_BY_ID, SKILL_CATALOG, WEAPON_TYPES } from './skills';
 import { QUESTS, QUEST_BY_ID, questLockText, questUnlocked } from './quests';
@@ -339,10 +340,9 @@ function compareRows(it){
   return "<div class='bp-cmp'><div class='bp-cmp-title'>同已裝備「"+eq.name+"」比較</div>"+rows+"</div>";
 }
 /* ---------- 角色 3D 預覽 ----------
-   用現有 buildHunter 程序模型，獨立 renderer/canvas 渲染一幀
-   （開背包 / 換裝先 render，唔佔主 loop）。已裝備部件用該裝備
-   嘅 color 加一層外觀件反映出嚟：頭盔殼、胸甲板、肩甲、足甲，
-   武器就喺 Buster 炮口加對應顏色光球。 */
+   用 buildHunter 骨架模型（同戰鬥共用 builder），獨立 renderer
+   渲染一幀（開背包 / 換裝先 render，唔佔主 loop）。裝備外觀經
+   applyHunterGear 同步：overlay 件開關 + catalog color 染色。 */
 var preview=null;
 function ensurePreview(){
   if(preview)return preview;
@@ -360,55 +360,48 @@ function ensurePreview(){
   scene2.add(hunter.grp);
   var gear=new THREE.Group();scene2.add(gear);
   var cam=new THREE.PerspectiveCamera(34,260/340,.1,50);
-  cam.position.set(0,2.1,8.6);cam.lookAt(0,1.75,0);
+  cam.position.set(0,1.95,8.2);cam.lookAt(0,1.6,0);
   preview={renderer:renderer,scene:scene2,cam:cam,gear:gear,hunter:hunter};
   return preview;
 }
 function renderPreview(){
   var pv;
   try{pv=ensurePreview()}catch(e){return}
-  while(pv.gear.children.length){
-    var m=pv.gear.children.pop();
-    if(m.geometry)m.geometry.dispose();
-    pv.gear.remove(m);
-  }
-  function gearPart(geo,color,x,y,z,o){
-    o=o||{};
-    var mesh=new THREE.Mesh(geo,new THREE.MeshToonMaterial({
-      color:color,gradientMap:gradientMap}));
-    mesh.position.set(x,y,z);
-    if(o.sx||o.sy||o.sz)mesh.scale.set(o.sx||1,o.sy||1,o.sz||1);
-    if(o.rx)mesh.rotation.x=o.rx;if(o.rz)mesh.rotation.z=o.rz;
-    var ol=new THREE.Mesh(geo,OUTLINE_MAT);ol.scale.setScalar(1.06);
-    mesh.add(ol);
-    /* 跟返角色轉向 */
-    var holder=new THREE.Group();holder.rotation.y=pv.hunter.grp.rotation.y;
-    holder.add(mesh);pv.gear.add(holder);
-    return mesh;
-  }
-  var head=equippedItem("head"),body=equippedItem("body"),
-      arm=equippedItem("arm"),foot=equippedItem("foot");
-  if(head)gearPart(sph(.52,20,14),head.color,0,3.22,-.04,{sy:.95});
-  if(body)gearPart(box(1.18,.86,.74),body.color,0,2.2,0);
-  if(arm){gearPart(sph(.42,16,12),arm.color,-.68,2.44,0);
-          gearPart(sph(.42,16,12),arm.color,.68,2.44,0)}
-  if(foot){gearPart(box(.5,.36,.88),foot.color,-.27,.18,.14);
-           gearPart(box(.5,.36,.88),foot.color,.27,.18,.14)}
-  /* palette 武器外觀：手炮炮口光球（右）/ 光劍劍刃（左），
-     顏色跟預裝武器；目前用緊嗰組光球大啲 */
-  SAVE.palettes.forEach(function(pal,i){
-    var w=paletteWeaponItem(i);
-    if(!w)return;
-    var active=i===SAVE.activePalette;
-    if(w.weaponType==="buster"){
-      var orb=new THREE.Mesh(sph(active?.24:.16,14,10),glowMat(w.color,.95));
-      orb.position.set(.98,2.95,.35);
-      var holder=new THREE.Group();holder.rotation.y=pv.hunter.grp.rotation.y;
-      holder.add(orb);pv.gear.add(holder);
-    }else{
-      gearPart(box(.09,1.5,.09),w.color,-.95,2.2,.3,{rz:.5});
+  var w=paletteWeaponItem(null);
+  /* GLB Hunter 已載入：預覽用同一份載入結果嘅 clone（idle pose），
+     武器跟 palette 顯示+換色；裝甲 overlay 喺 GLB 上冇（見 README
+     限制）。GLB 未到/冇 GLB 就照舊程序版 builder。 */
+  if(!pv.glbHunter){
+    var glbPv=buildGlbPreview();
+    if(glbPv){
+      pv.glbHunter=glbPv;
+      glbPv.grp.rotation.y=.5;
+      pv.scene.add(glbPv.grp);
+      pv.hunter.grp.visible=false;
     }
-  });
+  }
+  if(pv.glbHunter){
+    var gr=pv.glbHunter.refs;
+    applyHunterGear(pv.glbHunter,{weapon:w});
+    if(gr.buster)gr.buster.visible=!(w&&w.weaponType==="saber");
+    if(gr.hilt)gr.hilt.visible=!!(w&&w.weaponType==="saber");
+    if(gr.blade)gr.blade.visible=gr.bladeCore.visible=!!(w&&w.weaponType==="saber");
+    pv.glbHunter.poseIdle();
+    pv.renderer.render(pv.scene,pv.cam);
+    return;
+  }
+  /* 同戰鬥模型同一套 builder + applyHunterGear，唔再另外砌 overlay：
+     裝甲 overlay 開關/染色、武器色（劍刃/手炮環）全部跟存檔。 */
+  applyHunterGear(pv.hunter,{head:equippedItem("head"),body:equippedItem("body"),
+    arm:equippedItem("arm"),foot:equippedItem("foot"),weapon:w});
+  /* 預覽 pose：微微側身，劍 palette 顯示劍刃，手炮 palette 舉炮 */
+  var r=pv.hunter.refs;
+  r.blade.visible=r.bladeCore.visible=!!(w&&w.weaponType==="saber");
+  r.armL.rotation.x=w&&w.weaponType==="saber"?-.9:.08;
+  r.armL.rotation.z=.18;r.elL.rotation.x=-.25;
+  r.armR.rotation.x=w&&w.weaponType==="buster"?-1.15:-.08;
+  r.armR.rotation.z=-.18;r.elR.rotation.x=w&&w.weaponType==="buster"?0:-.3;
+  r.chest.rotation.y=.12;
   pv.renderer.render(pv.scene,pv.cam);
 }
 export function openLoadout(){

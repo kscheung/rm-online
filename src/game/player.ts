@@ -6,12 +6,13 @@ import { SFX } from './audio';
 import { damageBarrel, damageEnemy } from './damage';
 import { fireProjectile, lockRing, screenFlash, showJAPop, spawnArc, spawnBolt, spawnDmgNum, spawnGhost, spawnParticles, toScreen } from './fx';
 import { updateHUD } from './hud';
+import { updateGlbHero } from './glbHunter';
 import { joyVec, keys, updateKeyboardCamera } from './input';
 import { LOBBY_BOUNDS } from './lobby';
 import { SAVE, consumeItem, consumableCount, currentPalette, currentWeaponItem, setActivePalette, skillUnlocked, switchPalette } from './save';
 import { SKILL_BY_ID } from './skills';
 import { camera } from './scene';
-import { G, P, enemies, hero, heroMats } from './state';
+import { G, P, enemies, hero, heroMats, refreshHeroGear } from './state';
 import { $, REDUCED, angDiff, clamp, lerp, rand } from './util';
 
 export var mouseChargeHeld=false;
@@ -124,7 +125,7 @@ export function trySaber(){
   if(P.charging){P.charging=false;P.chargeT=0}
   var ja=isJustAttack(),mult=registerAttack(ja);
   var stage=P.saberStage;P.saberStage=(P.saberStage+1)%3;
-  P.saberCd=.36;P.saberT=.34;P.attackAnimT=.34;
+  P.saberCd=.36;P.saberT=.34;P.attackAnimT=.34;ANIM.skillKind=null;
   P.ry=facingTarget();
   hero.refs.blade.visible=true;hero.refs.bladeCore.visible=true;
   spawnArc(P.x,P.y,P.z,P.ry,stage);
@@ -145,6 +146,7 @@ export function trySaber(){
   if(hitAny){P.we=clamp(P.we+9,0,P.maxWe);G.hitstop=Math.max(G.hitstop,stage===2?.07:.04);G.shake=Math.max(G.shake,.14)}
 }
 export function spendWE(cost){
+  if(G.testMode){P.we=P.maxWe;return true} /* 測試模式 WE 無限，技能隨便放睇動作 */
   if(P.we<cost){SFX.empty();spawnDmgNum(P.x,P.y+2.9,P.z,"WE 不足！","hurt",17);return false}
   P.we-=cost;return true;
 }
@@ -216,7 +218,7 @@ function castSpin(sk){
   if(P.saberCd>0)return;
   if(!spendWE(sk.cost))return;
   var ja=isJustAttack(),mult=registerAttack(ja);
-  P.saberCd=.55;P.saberT=.34;P.attackAnimT=.4;P.saberStage=1;
+  P.saberCd=.55;P.saberT=.34;P.attackAnimT=.4;P.saberStage=1;ANIM.skillKind="spin";
   hero.refs.blade.visible=true;hero.refs.bladeCore.visible=true;
   spawnArc(P.x,P.y,P.z,P.ry,3);
   SFX.saber(2);
@@ -241,7 +243,7 @@ function castLunge(sk){
   if(!spendWE(sk.cost))return;
   var ja=isJustAttack(),mult=registerAttack(ja);
   P.ry=facingTarget();
-  P.saberCd=.5;P.saberT=.34;P.attackAnimT=.4;P.saberStage=0;
+  P.saberCd=.5;P.saberT=.34;P.attackAnimT=.4;P.saberStage=0;ANIM.skillKind="lunge";
   hero.refs.blade.visible=true;hero.refs.bladeCore.visible=true;
   spawnArc(P.x,P.y,P.z,P.ry,2);
   SFX.saber(1);SFX.dash();
@@ -270,7 +272,7 @@ function castLunge(sk){
 export function trySwitchPalette(dir){
   if(G.mode!=="playing"&&G.mode!=="lobby")return;
   if(P.charging){P.charging=false;P.chargeT=0;P.chargeLv=0;mouseChargeHeld=false}
-  var idx=switchPalette(dir||1);
+  var idx=switchPalette(dir||1);refreshHeroGear();
   var w=currentWeaponItem();
   SFX.ja();
   spawnDmgNum(P.x,P.y+3,P.z,"Palette "+(idx+1)+" ・ "+(w?w.name:""),"ice",19);
@@ -279,7 +281,7 @@ export function trySwitchPalette(dir){
 }
 export function tryPaletteIndex(idx){
   if(G.mode!=="playing"&&G.mode!=="lobby")return;
-  if(setActivePalette(idx)){
+  if(setActivePalette(idx)){refreshHeroGear();
     var w=currentWeaponItem();
     SFX.ja();
     spawnDmgNum(P.x,P.y+3,P.z,"Palette "+(idx+1)+" ・ "+(w?w.name:""),"ice",19);
@@ -381,8 +383,8 @@ export function updatePlayer(dt){
     orb.material.color.setHex(P.chargeLv===2?0xfff6c9:0x9be9ff);
     halo.material.color.setHex(P.chargeLv===2?0xffd83d:0x1e9bff);
   }else orb.visible=halo.visible=false;
-  /* WE slow regen when idle-ish */
-  P.we=clamp(P.we+dt*1.6,0,P.maxWe);
+  /* WE slow regen when idle-ish；測試模式 WE 長滿 */
+  P.we=G.testMode?P.maxWe:clamp(P.we+dt*1.6,0,P.maxWe);
   animateHero(dt,hSpeed,mi.len);
   hero.grp.position.set(P.x,P.y,P.z);
   hero.grp.rotation.y=P.ry;
@@ -393,55 +395,330 @@ export function updatePlayer(dt){
     heroMats[i].emissive.setHex(P.hurtT>0?0x881111:P.healT>0?0x116622:0x000000);
   P.healT=Math.max(0,P.healT-dt);
 }
+/* ================= 動作系統（流暢化） =================
+   分層 pose 目標 + 指數阻尼混合，唔再分支硬切：
+   基礎層（待機呼吸/跑步真人相位/空中）→ 落地吸收 → Dash/滑步
+   → 受傷踉蹌 → 瞄準後座 → 揮劍/技能（蓄勢→斬→收勢）。
+   每層只寫目標角度，最後統一阻尼套用到骨架節點，
+   狀態之間自動過渡。判定時機/數值/速度完全唔郁，純表現。
+   方向約定同舊版：forward=+Z，arm rotation.x=-90° 手臂正前方，
+   elbow/knee rotation.x 正值向後屈（膝）/ 負值向前屈（肘）。 */
+export var ANIM={
+  moveW:0,airW:0,dashW:0,aimW:0,saberW:0,chargeW:0,
+  landT:0,landStr:0,skidT:0,recoilT:0,recoilStr:0,hurtPulse:0,
+  jumpT:9,skillKind:null,skillT:0,
+  prevGrounded:true,prevVy:0,prevDashT:0,prevHurtT:0,prevAttackT:0,prevSaberT:0,
+  prevSpeed:0,accelSm:0
+};
+function damp(cur,target,rate,dt){return cur+(target-cur)*(1-Math.exp(-rate*dt))}
+function sstep(a,b,x){var t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
+function easeOut(x){return 1-Math.pow(1-clamp(x,0,1),3)}
 export function animateHero(dt,hSpeed,moveLen){
-  var r=hero.refs,t=G.mode==="lobby"?performance.now()/1000:G.time;
-  var running=hSpeed>1.2&&P.grounded;
-  if(running)P.runPhase+=dt*(5+hSpeed*1.15);
-  var sw=running?Math.sin(P.runPhase)*.85:0;
-  var bob=running?Math.abs(Math.sin(P.runPhase))*.13:Math.sin(t*2.2)*.035;
-  r.torso.position.y=1.02+bob;
-  r.torso.rotation.x=lerp(r.torso.rotation.x,P.dashT>0?.55:running?.22:!P.grounded?.12:0,Math.min(1,dt*10));
-  if(!P.grounded){
-    r.legL.rotation.x=lerp(r.legL.rotation.x,-.65,dt*10);
-    r.legR.rotation.x=lerp(r.legR.rotation.x,.45,dt*10);
-  }else{
-    r.legL.rotation.x=lerp(r.legL.rotation.x,sw,Math.min(1,dt*18));
-    r.legR.rotation.x=lerp(r.legR.rotation.x,-sw,Math.min(1,dt*18));
+  /* GLB Hunter 已載入：動作交俾 AnimationMixer 狀態混合
+     （glbHunter.ts），程序 pose 唔行；未載入/冇 GLB 照舊程序版。
+     dt 已經俾 loop 按慢動作 x0.3 / hitstop 縮放，mixer 一齊慢。 */
+  if(updateGlbHero(dt,{dead:P.dead,dashT:P.dashT,saberT:P.saberT,
+      saberStage:P.saberStage,skillKind:ANIM.skillKind,
+      attackAnimT:P.attackAnimT,charging:P.charging,chargeLv:P.chargeLv,hurtT:P.hurtT,
+      grounded:P.grounded,vy:P.vy,hSpeed:hSpeed||0}))return;
+  var r=hero.refs,t=G.animTime; /* animTime 跟遊戲時間倍率行，慢動作連待機呼吸一齊慢 */
+  dt=clamp(dt,0,.05); /* 首幀 rAF timestamp 可能細過 performance.now，負 dt 會令指數阻尼爆炸 */
+  var A=ANIM;
+  /* ---- 事件偵測（起跳/落地/Dash 結束/受傷/開火後座） ---- */
+  if(A.prevGrounded&&!P.grounded&&P.vy>2)A.jumpT=0; else A.jumpT+=dt;
+  if(!A.prevGrounded&&P.grounded&&A.prevVy<-2.5){
+    A.landT=.38;A.landStr=clamp(-A.prevVy/11,.35,1);
   }
-  /* right arm: aim buster when charging / just fired (not mid-saber, when the
-     torso twist would swing the cannon sideways) */
+  if(A.prevDashT>0&&P.dashT<=0)A.skidT=.3;
+  if(P.hurtT>A.prevHurtT+.01)A.hurtPulse=1;
+  if(P.attackAnimT>A.prevAttackT+.01&&P.saberT<=0){
+    A.recoilT=.22;A.recoilStr=P.attackAnimT>.42?1:.65;
+  }
+  if(P.saberT>A.prevSaberT+.01)A.skillT=0; else A.skillT+=dt;
+  A.prevGrounded=P.grounded;A.prevVy=P.vy;A.prevDashT=P.dashT;
+  A.prevHurtT=P.hurtT;A.prevAttackT=P.attackAnimT;A.prevSaberT=P.saberT;
+  A.landT=Math.max(0,A.landT-dt);A.skidT=Math.max(0,A.skidT-dt);
+  A.recoilT=Math.max(0,A.recoilT-dt);
+  A.hurtPulse=Math.max(0,A.hurtPulse-dt*2.6);
+  /* ---- 權重（狀態混合，起步/停步/入空/出 Dash 都唔硬切） ---- */
+  var speedNorm=clamp(hSpeed/7.2,0,1.15);
+  var moveTarget=P.grounded?clamp(hSpeed/2.4,0,1):0;
+  A.moveW=damp(A.moveW,moveTarget,moveTarget>A.moveW?6.5:8.5,dt);
+  A.airW=damp(A.airW,P.grounded?0:1,P.grounded?16:7,dt);
+  A.dashW=damp(A.dashW,P.dashT>0?1:0,P.dashT>0?16:6,dt);
   var aiming=P.charging||(P.attackAnimT>0&&P.saberT<=0);
-  r.armR.rotation.x=lerp(r.armR.rotation.x,aiming?-Math.PI/2:(running?-sw*.75:Math.sin(t*2.2)*.06),Math.min(1,dt*16));
-  r.elR.rotation.x=lerp(r.elR.rotation.x,aiming?0:-.25,Math.min(1,dt*12));
-  /* left arm: saber swings. The blade lies along the forearm, so the arm pose
-     IS the blade direction. Stages 0/1: arm raised forward, torso twists
-     monotonically side to side — a horizontal slash sweeping through the flat
-     arc, crossing its centre at prog=.5. Stage 2: windup overhead, then a
-     monotonic downward chop through the upright arc. (Previously each stage
-     used sin(prog*PI), so the arm swung out and back within one slash and
-     never travelled in the direction the arc suggested.) */
-  if(P.saberT>0){
-    var st=(P.saberStage+2)%3,prog=clamp(1-P.saberT/.34,0,1);
-    var ease=prog*prog*(3-2*prog);
-    r.elL.rotation.x=0;
-    if(st===2){
-      var wind=clamp(prog/.22,0,1);wind=wind*wind*(3-2*wind);
-      var chop=clamp((prog-.22)/.78,0,1);chop=chop*chop*(3-2*chop);
-      if(prog<.22){r.armL.rotation.x=lerp(-.8,-2.45,wind);r.torso.rotation.y=lerp(1.05,.1,wind)}
-      else{r.armL.rotation.x=lerp(-2.45,-.75,chop);r.torso.rotation.y=lerp(.1,-.15,chop)}
-      r.armL.rotation.z=.08;
-    }else{
-      var dir=st===0?1:-1;
-      r.armL.rotation.x=lerp(-.55,-1.25,clamp(prog*3.5,0,1));
-      r.armL.rotation.z=dir*.06;
-      r.torso.rotation.y=dir*lerp(1.05,-1.05,ease);
-    }
-  }else{
-    r.armL.rotation.x=lerp(r.armL.rotation.x,running?sw*.75:Math.sin(t*2.2+1)*.06,Math.min(1,dt*14));
-    r.armL.rotation.z=lerp(r.armL.rotation.z,.12,Math.min(1,dt*10));
-    r.torso.rotation.y=lerp(r.torso.rotation.y,0,Math.min(1,dt*10));
+  A.aimW=damp(A.aimW,aiming?1:0,aiming?7:7,dt);
+  A.chargeW=damp(A.chargeW,P.charging?1:0,P.charging?8:10,dt);
+  A.saberW=damp(A.saberW,P.saberT>0?1:0,P.saberT>0?17:7.5,dt);
+  var accel=(hSpeed-A.prevSpeed)/Math.max(dt,.001);A.prevSpeed=hSpeed;
+  A.accelSm=damp(A.accelSm,clamp(accel,-14,14),6,dt);
+  /* 跑步相位：頻率跟速度，停步時幅度收細唔跳相位 */
+  if(P.grounded&&hSpeed>.4)P.runPhase+=dt*(3.4+hSpeed*1.02);
+  var ph=P.runPhase,sinP=Math.sin(ph),cosP=Math.cos(ph);
+  var mw=A.moveW,aw=A.airW;
+  /* 移動方向相對面向：前進擺腿、後退反向、橫移側傾 */
+  var fwdV=P.vx*Math.sin(P.ry)+P.vz*Math.cos(P.ry);
+  var sideV=P.vx*Math.cos(P.ry)-P.vz*Math.sin(P.ry);
+  var fwdN=clamp(fwdV/7.2,-1,1),sideN=clamp(sideV/7.2,-1,1);
+  var swing=.68*mw*clamp(fwdN*1.6,-1,1);
+  var legSwingL=sinP*swing,legSwingR=-sinP*swing;
+  /* ---- 目標 pose（預設待機） ---- */
+  var breathe=Math.sin(t*1.9),idleW=(1-mw)*(1-aw);
+  var pose={
+    hipsX:Math.sin(t*.55)*.035*idleW,hipsY:1.58,hipsZ:0,
+    hipsRx:0,hipsRy:0,hipsRz:Math.sin(t*.55)*.02*idleW,
+    spineRx:.03+breathe*.012*idleW,spineRy:0,spineRz:0,
+    chestRx:.05+breathe*.02*idleW,chestRy:0,chestRz:0,
+    headRx:-.03,headRy:Math.sin(t*.6)*.1*idleW,headRz:0,
+    armLx:Math.sin(t*1.9+1)*.05*idleW,armLz:.13,elLx:-.32-breathe*.03*idleW,wrLx:0,
+    armRx:Math.sin(t*1.9)*.05*idleW,armRz:-.13,elRx:-.32-breathe*.03*idleW,wrRx:0,
+    legLx:-.04,legLz:-.03,kneeLx:.07,ankleLx:-.02,
+    legRx:.04,legRz:.03,kneeRx:.07,ankleRx:-.07
+  };
+  /* ---- 跑步層（真人相位：對側擺臂、軀幹反扭、重心轉移） ---- */
+  if(mw>.003){
+    var bob=.062*(.5-.5*Math.cos(2*ph))*mw;
+    pose.hipsY+=bob;
+    pose.hipsX+=sinP*.075*mw;                 /* 重心左右轉移 */
+    pose.hipsRy=sinP*.13*mw;                  /* 骨盆扭轉 */
+    pose.hipsRz=-sinP*.055*mw;
+    var lean=(.07+.17*speedNorm+clamp(A.accelSm,-8,8)*.008)*mw;
+    pose.spineRx+=lean*.45;pose.chestRx+=lean*.65;
+    pose.chestRy=-sinP*.2*mw;                 /* 肩膊同骨盆反向扭 */
+    pose.chestRz=sinP*.04*mw-sideN*.16*mw;    /* 橫移側傾 */
+    pose.headRx+=-lean*.55;                   /* 頭穩定望前 */
+    pose.headRy+=-pose.chestRy*.45;
+    pose.legLx=legSwingL-.02;pose.legRx=legSwingR+.02;
+    /* 膝：擺腿前送嗰陣屈得最勁（cos 相位），支撐期微屈吸收 */
+    pose.kneeLx=.09+mw*(.86*Math.pow(Math.max(0,cosP),1.2)+.2*Math.pow(Math.max(0,sinP),3));
+    pose.kneeRx=.09+mw*(.86*Math.pow(Math.max(0,-cosP),1.2)+.2*Math.pow(Math.max(0,-sinP),3));
+    /* 踝：補償腿+膝傾角令鞋底平貼，加踵→趾滾動同蹬地 */
+    var rollL=.18*Math.pow(Math.max(0,Math.sin(ph-1.15)),2)-.16*Math.pow(Math.max(0,Math.sin(ph+.5)),2);
+    var rollR=.18*Math.pow(Math.max(0,Math.sin(ph+Math.PI-1.15)),2)-.16*Math.pow(Math.max(0,Math.sin(ph+Math.PI+.5)),2);
+    pose.ankleLx=-(pose.legLx+pose.kneeLx)*.65+rollL*mw;
+    pose.ankleRx=-(pose.legRx+pose.kneeRx)*.65+rollR*mw;
+    /* 手臂同對側腿同相（左臂跟右腿），肘泵動 */
+    pose.armLx=-sinP*.62*mw*clamp(fwdN*1.6,-1,1);
+    pose.armRx=sinP*.62*mw*clamp(fwdN*1.6,-1,1);
+    pose.elLx=-.55-.4*Math.max(0,-sinP)*mw;
+    pose.elRx=-.55-.4*Math.max(0,sinP)*mw;
+    pose.armLz=.13+.05*mw;pose.armRz=-.13-.05*mw;
   }
-  r.head.rotation.y=lerp(r.head.rotation.y,aiming?0:Math.sin(t*.7)*.08,Math.min(1,dt*6));
+  /* ---- 空中層（起跳伸展→收腿→下落伸腿準備落地） ---- */
+  if(aw>.003){
+    var vyN=clamp(P.vy/8.8,-1,1);
+    var take=sstep(0,.14,A.jumpT)*(1-sstep(.14,.34,A.jumpT)); /* 起跳伸展 */
+    var airPose={
+      hipsY:1.58+.05*take,hipsRx:.06,hipsRy:sinP*.05,hipsRz:0,hipsX:0,hipsZ:0,
+      spineRx:.1+vyN*.06,chestRx:.14+vyN*.08,chestRy:-sinP*.08,chestRz:sideN*-.1,
+      headRx:-.12,headRy:0,headRz:0,
+      legLx:-.55-.35*Math.max(0,vyN)+.3*Math.max(0,-vyN),
+      legRx:.3-.2*Math.max(0,vyN)-.05*Math.max(0,-vyN),
+      kneeLx:.35+.75*Math.max(0,vyN)+.15*Math.max(0,-vyN),
+      kneeRx:.5+.45*Math.max(0,vyN)+.1*Math.max(0,-vyN),
+      ankleLx:.3*Math.max(0,vyN)-.3*Math.max(0,-vyN),ankleRx:.38*Math.max(0,vyN)-.35*Math.max(0,-vyN), /* 上升腳尖向下，下落放平準備落地 */
+      armLx:-.5-.5*Math.max(0,vyN),armLz:.55,elLx:-.45,wrLx:0,
+      armRx:.35-.3*Math.max(0,vyN),armRz:-.55,elRx:-.4,wrRx:0,
+      legLz:-.06,legRz:.06,spineRy:0,spineRz:0
+    };
+    mixPose(pose,airPose,aw);
+  }
+  /* ---- 落地吸收 ---- */
+  if(A.landT>0){
+    var lp=1-A.landT/.38,lk=Math.pow(Math.sin(Math.min(lp*1.12,1)*Math.PI),.75)*A.landStr;
+    pose.hipsY-=.03*lk;pose.kneeLx+=.3*lk;pose.kneeRx+=.3*lk;
+    pose.legLx-=.22*lk;pose.legRx+=.14*lk;
+    pose.ankleLx-=.18*lk;pose.ankleRx-=.18*lk;
+    pose.spineRx+=.16*lk;pose.chestRx+=.24*lk;pose.headRx+=.1*lk;
+    pose.armLx+=.45*lk;pose.armRx+=.45*lk;     /* 手臂向下平衡 */
+    pose.armLz+=.18*lk;pose.armRz-=.18*lk;
+  }
+  /* ---- Dash（前傾拉長）+ 收尾滑步 ---- */
+  if(A.dashW>.003){
+    var dw=A.dashW;
+    pose.chestRx+=.42*dw;pose.spineRx+=.2*dw;pose.headRx-=.34*dw;
+    pose.hipsY-=.045*dw;pose.hipsZ-=.08*dw;
+    pose.legLx=lerp(pose.legLx,-.7,dw);pose.kneeLx=lerp(pose.kneeLx,.8,dw);
+    pose.legRx=lerp(pose.legRx,.45,dw);pose.kneeRx=lerp(pose.kneeRx,.12,dw);
+    pose.ankleLx=lerp(pose.ankleLx,-.25,dw);pose.ankleRx=lerp(pose.ankleRx,.15,dw);
+    pose.armLx=lerp(pose.armLx,.75,dw);pose.armRx=lerp(pose.armRx,.75,dw);
+    pose.elLx=lerp(pose.elLx,-.15,dw);pose.elRx=lerp(pose.elRx,-.15,dw);
+  }
+  if(A.skidT>0&&P.grounded){
+    var sk=Math.sin((1-A.skidT/.3)*Math.PI);
+    pose.chestRx-=.14*sk;pose.hipsY-=.05*sk;
+    pose.legLx-=.35*sk;pose.kneeLx+=.4*sk;pose.armLx-=.3*sk;pose.armRx-=.3*sk;
+  }
+  /* ---- 受傷後仰踉蹌 ---- */
+  var hurtW=Math.max(A.hurtPulse,sstep(0,.4,P.hurtT)*.7);
+  if(hurtW>.003){
+    pose.chestRx-=.34*hurtW;pose.spineRx-=.16*hurtW;pose.headRx+=.34*hurtW;
+    pose.hipsY-=.06*hurtW;pose.hipsZ-=.1*hurtW;pose.hipsRy+=.18*hurtW;
+    pose.armLx-=.55*hurtW;pose.armRx-=.4*hurtW;
+    pose.armLz+=.4*hurtW;pose.armRz-=.4*hurtW;
+    pose.legRx+=.4*hurtW;pose.kneeRx+=.45*hurtW; /* 後腳撐地 */
+  }
+  /* ---- 瞄準/蓄力/後座（右臂手炮） ---- */
+  if(A.aimW>.003){
+    var recoil=A.recoilT>0?Math.sin((A.recoilT/.22)*Math.PI)*A.recoilStr:0;
+    var tremor=P.charging&&P.chargeLv===2?Math.sin(t*47)*.012:0;
+    var aimArmX=-Math.PI/2-.16*recoil+tremor;
+    pose.armRx=lerp(pose.armRx,aimArmX,A.aimW);
+    pose.armRz=lerp(pose.armRz,-.05,A.aimW);
+    pose.elRx=lerp(pose.elRx,-.06-.3*recoil,A.aimW); /* 肘吸收後座 */
+    pose.wrRx=lerp(pose.wrRx,-.22*recoil,A.aimW);
+    pose.chestRy=lerp(pose.chestRy,-.28-.12*recoil,A.aimW); /* 側身持炮 */
+    pose.chestRx+=.06*A.aimW-.1*recoil;
+    pose.headRy=lerp(pose.headRy,.18,A.aimW);
+    pose.hipsZ-=.07*recoil;pose.hipsY-=.03*A.chargeW;
+    pose.legLz-=.07*A.chargeW;pose.legRz+=.07*A.chargeW;     /* 蓄力企穩 */
+    pose.kneeLx+=.16*A.chargeW;pose.kneeRx+=.16*A.chargeW;
+    if(P.saberT<=0){ /* 左臂反向平衡，唔好同炮臂同相 */
+      pose.armLx=lerp(pose.armLx,.38+.2*recoil,A.aimW*.8);
+      pose.elLx=lerp(pose.elLx,-.7,A.aimW*.8);
+    }
+  }
+  /* ---- 揮劍/光劍技能（蓄勢→加速斬→收勢回彈） ---- */
+  if(A.saberW>.003){
+    var sp=saberPose();
+    mixPose(pose,sp,A.saberW);
+  }
+  /* ---- 統一阻尼套用（關節唔同速率：軀幹慢、肢端快） ---- */
+  var R={hips:17,spine:15,chest:15+A.saberW*17,head:13,arm:21+A.saberW*15,el:23,wr:25,leg:22,knee:18,ankle:16};
+  r.hips.position.x=damp(r.hips.position.x,pose.hipsX,R.hips,dt);
+  r.hips.position.y=damp(r.hips.position.y,pose.hipsY,R.hips,dt);
+  r.hips.position.z=damp(r.hips.position.z,pose.hipsZ,R.hips,dt);
+  r.hips.rotation.x=damp(r.hips.rotation.x,pose.hipsRx,R.hips,dt);
+  r.hips.rotation.y=damp(r.hips.rotation.y,pose.hipsRy,R.hips,dt);
+  r.hips.rotation.z=damp(r.hips.rotation.z,pose.hipsRz,R.hips,dt);
+  r.spine.rotation.x=damp(r.spine.rotation.x,pose.spineRx,R.spine,dt);
+  r.spine.rotation.y=damp(r.spine.rotation.y,pose.spineRy,R.spine,dt);
+  r.spine.rotation.z=damp(r.spine.rotation.z,pose.spineRz,R.spine,dt);
+  r.chest.rotation.x=damp(r.chest.rotation.x,pose.chestRx,R.chest,dt);
+  r.chest.rotation.y=damp(r.chest.rotation.y,pose.chestRy,R.chest,dt);
+  r.chest.rotation.z=damp(r.chest.rotation.z,pose.chestRz,R.chest,dt);
+  r.head.rotation.x=damp(r.head.rotation.x,pose.headRx,R.head,dt);
+  r.head.rotation.y=damp(r.head.rotation.y,pose.headRy,R.head,dt);
+  r.head.rotation.z=damp(r.head.rotation.z,pose.headRz,R.head,dt);
+  r.armL.rotation.x=damp(r.armL.rotation.x,pose.armLx,R.arm,dt);
+  r.armL.rotation.z=damp(r.armL.rotation.z,pose.armLz,R.arm,dt);
+  r.armR.rotation.x=damp(r.armR.rotation.x,pose.armRx,R.arm,dt);
+  r.armR.rotation.z=damp(r.armR.rotation.z,pose.armRz,R.arm,dt);
+  r.elL.rotation.x=damp(r.elL.rotation.x,pose.elLx,R.el,dt);
+  r.elR.rotation.x=damp(r.elR.rotation.x,pose.elRx,R.el,dt);
+  r.wristL.rotation.x=damp(r.wristL.rotation.x,pose.wrLx,R.wr,dt);
+  r.wristR.rotation.x=damp(r.wristR.rotation.x,pose.wrRx,R.wr,dt);
+  r.legL.rotation.x=damp(r.legL.rotation.x,pose.legLx,R.leg,dt);
+  r.legL.rotation.z=damp(r.legL.rotation.z,pose.legLz,R.leg,dt);
+  r.legR.rotation.x=damp(r.legR.rotation.x,pose.legRx,R.leg,dt);
+  r.legR.rotation.z=damp(r.legR.rotation.z,pose.legRz,R.leg,dt);
+  r.kneeL.rotation.x=damp(r.kneeL.rotation.x,pose.kneeLx,R.knee,dt);
+  r.kneeR.rotation.x=damp(r.kneeR.rotation.x,pose.kneeRx,R.knee,dt);
+  r.ankleL.rotation.x=damp(r.ankleL.rotation.x,pose.ankleLx,R.ankle,dt);
+  r.ankleR.rotation.x=damp(r.ankleR.rotation.x,pose.ankleRx,R.ankle,dt);
+  if(A.saberW>.01){
+    /* 揮劍曲線本身平滑，直接套用混合 pose，唔經阻尼滯後，
+       斬擊中心劍刃先對得正前方；saberW 衰減嗰陣 pose 已經
+       混返去移動層，切返阻尼唔會跳 */
+    r.chest.rotation.y=pose.chestRy;r.spine.rotation.y=pose.spineRy;
+    r.hips.rotation.y=pose.hipsRy;
+    r.armL.rotation.x=pose.armLx;r.armL.rotation.z=pose.armLz;
+    r.elL.rotation.x=pose.elLx;r.wristL.rotation.x=pose.wrLx;
+  }
+  /* 接地保護：姿勢過渡中途最低腳點低過地面就成個人抬返貼地，
+     唔沉唔浮；跳起（唔 grounded）唔介入 */
+  if(P.grounded){
+    hero.grp.position.set(P.x,P.y,P.z);hero.grp.rotation.y=P.ry;
+    hero.grp.updateMatrixWorld(true);
+    var footMin=Infinity;
+    [r.ankleL,r.ankleR].forEach(function(ankle){
+      ankle.traverse(function(o){
+        if(!o.isMesh)return;
+        /* 唔理 visible：受傷閃爍嗰陣 hero.grp.visible=false，
+           跳過量度會令腳沉入地、閃返出嚟嗰幀先突然抬起 */
+        var vis=true,par=o;
+        while(par&&par!==hero.grp){if(par.visible===false){vis=false;break}par=par.parent}
+        if(!vis)return;
+        if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+        var bb=o.geometry.boundingBox,m=o.matrixWorld.elements;
+        [bb.min.x,bb.max.x].forEach(function(x){
+        [bb.min.y,bb.max.y].forEach(function(y){
+        [bb.min.z,bb.max.z].forEach(function(z){
+          var wy=m[1]*x+m[5]*y+m[9]*z+m[13]-hero.grp.position.y;
+          if(wy<footMin)footMin=wy;
+        })})});
+      });
+    });
+    if(footMin<0)r.hips.position.y+=Math.min(-footMin,.3);
+  }
+}
+function mixPose(dst,src,w){
+  for(var k in src){if(dst[k]!==undefined)dst[k]=lerp(dst[k],src[k],w)}
+}
+/* 揮劍 pose 關鍵幀：prog 0..1（saberT .34s，判定喺起手即時，
+   同舊版一致）。每段：0-.2 蓄勢反向、.2-.55 加速斬過中心、
+   .55-1 收勢 overshoot 回彈。斬擊中心（prog≈.38）arm/chest
+   角度同舊版對齊（armX≈-1.25、chestY≈0），斬弧唔使改。 */
+function saberPose(){
+  var prog=clamp(1-P.saberT/.34,0,1);
+  var st=(P.saberStage+2)%3;
+  var wind=sstep(0,.15,prog),slash=sstep(.15,.63,prog),follow=sstep(.63,1,prog);
+  var p={};
+  if(ANIM.skillKind==="spin"){
+    /* 迴旋斬：成身轉一圈，臂水平伸直，尾段收返 */
+    var turn=sstep(0,1,prog)*Math.PI*2;
+    p.hipsRy=turn>Math.PI?turn-Math.PI*2:turn; /* wrap：收尾唔好倒轉返嚟 */p.chestRy=.35*Math.sin(prog*Math.PI);
+    p.armLx=-1.45;p.armLz=.5;p.elLx=-.05;p.wrLx=0;
+    p.armRx=.6;p.armRz=-.7;p.elRx=-.3;p.wrRx=0;
+    p.chestRx=.22;p.spineRx=.12;p.headRy=-.3;p.headRx=0;
+    p.hipsY=1.58-.07*Math.sin(prog*Math.PI);
+    p.legLx=-.3;p.legRx=.3;p.kneeLx=.45;p.kneeRx=.45;
+    p.ankleLx=-.1;p.ankleRx=-.1;
+    return p;
+  }
+  if(ANIM.skillKind==="lunge"||st===2){
+    /* 豎劈/突進斬：舉劍過頭蓄勢 → 向下劈 → 收勢前傾 */
+    var armX=prog<.15?lerp(-.8,-2.5,wind)
+      :prog<.63?lerp(-2.5,-.7,slash*slash*(3-2*slash))
+      :lerp(-.7,-.95,Math.sin(follow*Math.PI)*.7);
+    p.armLx=armX;p.armLz=.08;
+    p.elLx=prog<.15?lerp(-.5,-.9,wind):lerp(-.9,-.05,slash);
+    p.wrLx=-.35*Math.sin(prog*Math.PI);
+    p.chestRy=prog<.15?lerp(.55,.15,wind):lerp(.15,-.2,slash);
+    p.chestRx=prog<.15?lerp(.05,-.18,wind):lerp(-.18,.42,slash)+.08*Math.sin(follow*Math.PI);
+    p.spineRx=p.chestRx*.5;p.headRx=-p.chestRx*.5;p.headRy=0;
+    p.hipsY=1.58+(prog<.15?.03*wind:-.09*slash);
+    p.hipsRy=p.chestRy*.45;p.hipsZ=.1*slash;
+    p.legLx=lerp(-.1,-.55,slash);p.legRx=lerp(.1,.45,slash);
+    p.kneeLx=lerp(.15,.65,slash);p.kneeRx=lerp(.15,.3,slash);
+    p.ankleLx=-.15;p.ankleRx=.25*slash;
+    p.armRx=lerp(.2,.75,slash);p.armRz=-.35;p.elRx=-.5;p.wrRx=0;
+    return p;
+  }
+  /* 水平斬 stage 0/1：dir 決定方向，軀幹扭轉帶動手臂 */
+  var dir=st===0?1:-1;
+  var chestY=prog<.15?dir*lerp(.35,.7,wind)
+    :prog<.63?dir*lerp(.7,-.68,slash*slash*(3-2*slash))
+    :dir*lerp(-.68,-.4,Math.sin(follow*Math.PI*.5));
+  p.chestRy=chestY;p.spineRy=chestY*.4;p.hipsRy=chestY*.38;
+  p.armLx=prog<.15?lerp(-.7,-1.05,wind)
+    :prog<.63?lerp(-1.05,-1.3,Math.sin(slash*Math.PI))
+    :lerp(-1.3,-.85,follow);
+  p.armLz=dir*.06;
+  p.elLx=prog<.15?lerp(-.7,-1.05,wind):lerp(-1.05,-.04,slash)+.25*follow;
+  p.wrLx=dir*-.3*Math.sin(prog*Math.PI);
+  p.chestRx=.16+.14*Math.sin(prog*Math.PI);p.spineRx=.08;
+  p.headRy=-chestY*.35;p.headRx=-.05;
+  p.hipsY=1.58-.06*Math.sin(prog*Math.PI);
+  p.hipsZ=.06*slash;
+  /* 步法：前腳踏入、後腳蹬，隨斬擊方向換邊 */
+  p.legLx=dir>0?lerp(-.1,-.5,slash):lerp(.1,.4,slash);
+  p.legRx=dir>0?lerp(.1,.42,slash):lerp(-.1,-.48,slash);
+  p.kneeLx=dir>0?lerp(.15,.6,slash):lerp(.15,.28,slash);
+  p.kneeRx=dir>0?lerp(.15,.28,slash):lerp(.15,.58,slash);
+  p.ankleLx=-.12;p.ankleRx=-.12;
+  p.armRx=lerp(-.2,.55,slash);p.armRz=-.4;p.elRx=-.65;p.wrRx=0;
+  return p;
 }
 export function updateLock(){
   var best=null,bestScore=1e9;
