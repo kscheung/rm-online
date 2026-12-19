@@ -257,7 +257,9 @@ function toonify(root) {
          由 buildBaseArmor 掛骨包住頭/胸/肩/前臂/骨盆/脛。
          有貼圖嘅模型唔染，免得 color 乘 map 變色。 */
       var dye = null;
-      if (mesh.isSkinnedMesh && !(m && m.map))
+      /* 有 vertex colors 嘅模型（AzureHero 分件裝甲）本身有配色，
+         唔好染，color 乘 vertex color 會成身變青 */
+      if (mesh.isSkinnedMesh && !(m && m.map) && !(m && m.vertexColors))
         dye = /joint/i.test(mesh.name || '') ? 0x1a2438 : 0x63c7dd;
       var t = new THREE.MeshToonMaterial({
         color: dye != null ? new THREE.Color(dye)
@@ -749,8 +751,14 @@ function setupModel(hero, gltf) {
     action.timeScale = action.userData.fitScale;
     actions[clip.name] = action;
   });
-  /* 基礎裝甲 + 裝備 overlay 掛骨（rest pose 量度，mixer 行之前） */
-  buildBaseArmor(wrap);
+  /* 基礎裝甲 + 裝備 overlay 掛骨（rest pose 量度，mixer 行之前）。
+     模型本身已經有分件裝甲（AzureHero Helmet/ChestPlate/Pauldron）
+     就唔好再疊程序基礎裝甲，唔係雙重頭盔胸甲 */
+  var hasOwnArmor = false;
+  root.traverse(function (o) {
+    if (/^(Helmet|ChestPlate|Pauldron)/.test(o.name || '')) hasOwnArmor = true;
+  });
+  if (!hasOwnArmor) buildBaseArmor(wrap);
   var gearRefs = buildGearOverlays(wrap);
   /* idle 釘腳：cache 腿骨 + 抽樣 idle 平均站姿（抽樣會郁 pose，
      所以放喺所有 rest pose 量度之後，下面 playClip idle 會重置） */
