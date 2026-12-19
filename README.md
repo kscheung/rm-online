@@ -181,9 +181,14 @@ Hunter 係模組化骨架 builder，之後新角色 / Boss 跟同一套做法：
   武器：Mixamo 揮劍/射擊都係右手持械，所以 GLB 版手炮同光劍
   都掛右手骨（`mixamorigRightHand`），跟 palette 顯示其中一件，
   方向按 rest pose 前臂量度（武器 +Z 沿前臂，唔靠估骨軸）；
-  程序版維持雙手各一。已知限制：裝甲 overlay 換色換件喺 GLB
-  上冇（冇 overlay 件），武器色（劍刃/手炮環）照舊跟裝備；
-  背包預覽用 GLB clone + idle pose，裝甲外觀同樣唔顯示。
+  程序版維持雙手各一。手炮喺 GLB 版縮到 .68 啱身形。
+  外觀：素體染原創 Hunter 配色（`Alpha_Surface` 深藍、
+  `Alpha_Joints` 白；有貼圖嘅模型唔染），四件裝甲 overlay
+  沿用程序版形狀同 catalog color 掛對應骨（頭盔翼→Head、
+  胸板+背翼→Spine2、肩甲→Arm、前臂護板→ForeArm、
+  足甲→Foot），`applyHunterGear` 同程序版同一條路開關+染色，
+  戰鬥換裝/切 Palette 同背包預覽（GLB clone + idle pose）
+  即時一致。
 
 ## 狀態
 

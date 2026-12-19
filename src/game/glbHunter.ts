@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { buildBuster, buildSaberHilt } from './characters';
-import { gradientMap } from './scene';
+import { OUTLINE_MAT, box, cone, gradientMap, sph, toon } from './scene';
 
 /* 程序 Hunter 實測高約 3.57（含頭冠，盔頂約 3.34）；GLB（Y Bot
    約 1.8m）縮放到呢個高度，先至同鏡頭/斬弧/炮口高度對得返，
@@ -74,6 +74,10 @@ var prevGrounded = true;
 var saberGraceT = 0, lastSaberClip = null;
 var aimBones = null;      /* 瞄準修正用骨（setupModel 時 cache） */
 var aimW = 0;             /* 瞄準修正權重 0..1，平滑 blend in/out */
+var legBones = null;      /* idle 釘腳 IK 用腿骨（setupModel 時 cache） */
+var idleFootTargets = null; /* idle 平均站姿腳踝位（wrap 本地座標） */
+var idlePinW = 1;         /* idle 釘腳權重 0..1，進出 idle 平滑 blend */
+var idleT = 1;            /* 連續 idle 咗幾耐（入 idle 等 crossfade 完先釘） */
 var recoilT = 0, recoilStr = 0;
 
 export function isGlbActive() { return state.status === 'ready'; }
@@ -112,6 +116,17 @@ export function glbInfo() {
       aimBones.rHand.getWorldPosition(hp2);
       var armLen = sp.distanceTo(ep) + ep.distanceTo(hp2);
       info.rightArmReach = armLen > 0 ? +(sp.distanceTo(hp2) / armLen).toFixed(3) : null;
+    }
+    /* idle 釘腳量度：雙腳踝喺角色本地座標（遊戲單位）+ 釘腳權重 */
+    if (legBones && wrap.parent) {
+      info.idlePinW = +idlePinW.toFixed(3);
+      info.feet = {};
+      ['L', 'R'].forEach(function (s) {
+        var fp3 = new THREE.Vector3();
+        legBones[s].foot.getWorldPosition(fp3);
+        var local = wrap.parent.worldToLocal(fp3);
+        info.feet[s] = [+local.x.toFixed(4), +local.y.toFixed(4), +local.z.toFixed(4)];
+      });
     }
     /* 頭部 yaw 對角色前方（瞄準穩定驗證；+ = 望向左） */
     if (aimBones && aimBones.head) {
@@ -173,8 +188,16 @@ function toonify(root) {
   meshes.forEach(function (mesh) {
     var mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     var toonMats = mats.map(function (m) {
+      /* 素體染色（原創 Hunter 配色，深藍+白，近程序版）：
+         Y Bot 兩件 skinned mesh 無貼圖——Alpha_Surface 身體外殼
+         染深藍、Alpha_Joints 關節球染白。有貼圖嘅模型唔染，
+         免得 color 乘 map 變色；非 skinned（武器等）唔郁。 */
+      var dye = null;
+      if (mesh.isSkinnedMesh && !(m && m.map))
+        dye = /joint/i.test(mesh.name || '') ? 0xeaf4ff : 0x1450b4;
       var t = new THREE.MeshToonMaterial({
-        color: m && m.color ? m.color.clone() : new THREE.Color(0xffffff),
+        color: dye != null ? new THREE.Color(dye)
+          : m && m.color ? m.color.clone() : new THREE.Color(0xffffff),
         gradientMap: gradientMap,
         map: m && m.map ? m.map : null,
         emissive: m && m.emissive ? m.emissive.clone() : new THREE.Color(0x000000),
@@ -214,7 +237,7 @@ function toonify(root) {
    世界 up 正交化做 +Y（炮頂鰭向上）；唔靠估骨嘅本地軸，
    邊個角色/邊種 export 都對得返。武器世界尺寸保持程序版大小
    （除返骨嘅世界 scale）。 */
-function attachWeapon(hand, fore, built, name, forwardOffset) {
+function attachWeapon(hand, fore, built, name, forwardOffset, sizeScale) {
   var hp = new THREE.Vector3(), fp = new THREE.Vector3();
   hand.getWorldPosition(hp); fore.getWorldPosition(fp);
   var zAxis = hp.clone().sub(fp).normalize();           /* 武器 +Z = 前臂方向 */
@@ -230,7 +253,7 @@ function attachWeapon(hand, fore, built, name, forwardOffset) {
   var s = handScale.x || 1;
   var grp = built.grp;
   grp.name = name;
-  grp.scale.setScalar(1 / s);
+  grp.scale.setScalar((sizeScale || 1) / s);
   grp.quaternion.copy(handQuat.clone().invert().multiply(desired));
   grp.position.copy(zAxis.multiplyScalar(forwardOffset / s)
     .applyQuaternion(handQuat.clone().invert()));
@@ -243,7 +266,10 @@ function attachWeapons(root) {
   if (!hand || !fore) return null;
   root.updateMatrixWorld(true);
   var buster = buildBuster();
-  attachWeapon(hand, fore, buster, 'glbBuster', -.1);
+  /* 手炮按程序版尺寸砌（炮身直徑 .66），喺 3.25 高素體身上偏大，
+     縮到 .68（直徑約 .45）；炮口方向/蓄力姿勢/判定唔變，
+     muzzle 跟住縮，蓄力球一齊細返。 */
+  attachWeapon(hand, fore, buster, 'glbBuster', -.07, .68);
   var saber = buildSaberHilt();
   attachWeapon(hand, fore, saber, 'glbSaber', .02);
   saber.refs.blade.name = 'glbBlade';
@@ -262,6 +288,188 @@ export function setGlbWeaponVisibility(weaponType) {
   if (!weaponRefs) return;
   weaponRefs.buster.visible = weaponType !== 'saber';
   weaponRefs.hilt.visible = weaponType === 'saber';
+}
+
+/* ---------- 裝甲 overlay 掛骨 ----------
+   四件裝甲沿用程序版 overlay 形狀同 equipment.ts catalog color，
+   掛去對應 Mixamo 骨，refs.gear/gearMats 同程序版同名，
+   applyHunterGear 同一條路開關+染色（戰鬥/預覽共用）。
+   座標約定：overlay 件喺「角色軸」砌（+X = 角色左、+Y 上、
+   +Z 前，尺寸係世界單位，角色高 3.25），rest pose 量度骨嘅
+   世界 transform，將件轉返入骨本地座標；之後骨點郁件就點跟。
+   沿肢體伸長嘅件（前臂護板）按 rest pose 肢體方向砌長軸，
+   手臂放低嗰陣自然變成沿前臂。 */
+function gearPiece(parent, geo, mat, x, y, z, rx, ry, rz, olScale) {
+  var m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.rotation.set(rx || 0, ry || 0, rz || 0);
+  m.castShadow = true;
+  var ol = new THREE.Mesh(geo, OUTLINE_MAT);
+  ol.scale.setScalar(olScale || 1.055);
+  m.add(ol);
+  parent.add(m);
+  return m;
+}
+function attachOverlay(wrapRoot, bone, grp, name, offset) {
+  if (!bone) return null;
+  wrapRoot.updateMatrixWorld(true);
+  var wrapQ = new THREE.Quaternion(); wrapRoot.getWorldQuaternion(wrapQ);
+  var boneQ = new THREE.Quaternion(); bone.getWorldQuaternion(boneQ);
+  var boneS = new THREE.Vector3(); bone.getWorldScale(boneS);
+  var s = boneS.x || 1;
+  grp.name = name;
+  grp.scale.setScalar(1 / s); /* 幾何用世界單位，抵消骨嘅世界 scale */
+  grp.quaternion.copy(boneQ.clone().invert().multiply(wrapQ));
+  grp.position.copy(offset.clone().applyQuaternion(wrapQ)
+    .applyQuaternion(boneQ.clone().invert()).multiplyScalar(1 / s));
+  grp.visible = false; /* 預設隱藏，applyHunterGear 按裝備開關 */
+  bone.add(grp);
+  return grp;
+}
+function buildGearOverlays(root) {
+  var gear = {}, gearMats = {};
+  function mat(key, color) { var m = toon(color); gearMats[key] = m; return m; }
+  /* 頭：冰晶感應翼 + 額晶 -> Head */
+  var hm = mat('head', 0x8fe8ff);
+  var hg = new THREE.Group();
+  [-1, 1].forEach(function (w) {
+    gearPiece(hg, cone(.09, .55, 6), hm, .33 * w, .30, -.04, 0, 0, -w * .8, 1.08);
+  });
+  gearPiece(hg, new THREE.OctahedronGeometry(.15), hm, 0, .20, .27);
+  gear.head = attachOverlay(root, findBone(root, 'mixamorigHead'), hg,
+    'glbGearHead', new THREE.Vector3(0, 0, 0));
+  /* 身：加厚胸板 + 背翼 -> Spine2 */
+  var bm = mat('body', 0x19c8ff);
+  var bg = new THREE.Group();
+  gearPiece(bg, box(.68, .54, .13), bm, 0, -.04, .32, -.05, 0, 0, 1.05);
+  [-1, 1].forEach(function (w) {
+    gearPiece(bg, cone(.13, .62, 6), bm, .32 * w, .42, -.30, 0, 0, -w * .45);
+  });
+  gear.body = attachOverlay(root,
+    findBone(root, 'mixamorigSpine2') || findBone(root, 'mixamorigSpine1'), bg,
+    'glbGearBody', new THREE.Vector3(0, 0, 0));
+  /* 手：肩甲 -> Arm、前臂護板 -> ForeArm（左右各一組，陣列俾
+     applyHunterGear 一齊開關）；side +1 = 角色左（+X） */
+  [['L', 1, 'Left'], ['R', -1, 'Right']].forEach(function (cfg) {
+    var s = cfg[0], side = cfg[1], boneSide = cfg[2];
+    var am = mat('arm' + s, 0xffd83d);
+    var pad = new THREE.Group();
+    var padMesh = gearPiece(pad, sph(.24, 16, 12), am, .08 * side, .09, 0);
+    padMesh.scale.y = .85;
+    var guard = new THREE.Group();
+    gearPiece(guard, box(.42, .26, .12), am, .22 * side, 0, .15);
+    gear['arm' + s] = [
+      attachOverlay(root, findBone(root, 'mixamorig' + boneSide + 'Arm'), pad,
+        'glbGearArm' + s, new THREE.Vector3(0, 0, 0)),
+      attachOverlay(root, findBone(root, 'mixamorig' + boneSide + 'ForeArm'), guard,
+        'glbGearFore' + s, new THREE.Vector3(0, 0, 0))
+    ].filter(Boolean);
+  });
+  /* 腳：足甲殼 + 翼片 -> Foot（左右） */
+  [['L', 'Left'], ['R', 'Right']].forEach(function (cfg) {
+    var s = cfg[0], boneSide = cfg[1];
+    var fm = mat('foot' + s, 0x51ff8a);
+    var fg = new THREE.Group();
+    gearPiece(fg, box(.40, .21, .44), fm, 0, .03, .05);
+    [-1, 1].forEach(function (w) {
+      gearPiece(fg, cone(.08, .38, 6), fm, .22 * w, .10, -.14, -.4, 0, -w * 1.1);
+    });
+    gear['foot' + s] = attachOverlay(root,
+      findBone(root, 'mixamorig' + boneSide + 'Foot'), fg,
+      'glbGearFoot' + s, new THREE.Vector3(0, 0, 0));
+  });
+  return { gear: gear, gearMats: gearMats };
+}
+
+/* ---------- idle 釘腳（two-bone IK） ----------
+   breathing idle clip 量度（遊戲單位，角色高 3.25）：hips XZ
+   已俾轉換工具鎖死（位移 0），但重心轉移帶動雙腿，左右腳踝
+   X 向各滑約 .134、成個 loop 腳底路徑約 .43，企定都左右移，
+   好唔真實。修法：idle 時用 two-bone IK 將雙腳踝釘去 clip
+   平均站姿（setup 時抽樣 idle 成段計平均，唔靠估），上半身
+   呼吸照舊。權重 blend 要避橡筋效應（量度過：慢放開會俾
+   clip 腳走遠先彈，過渡腳步跳變大過 clip 本身幾倍）：
+   出 idle 快速放開（25/s，跟 clip crossfade 同步，嗰陣腳
+   仲喺站姿附近唔會跳）；入 idle 等 crossfade 完（.18s）
+   先慢慢釘（4/s），嗰陣腳已近站姿，收腳自然。
+   腳掌方向保留 clip 原本方向（IK 後還原），腳底唔會拗起。 */
+function cacheLegBones(root) {
+  var legs = {};
+  [['L', 'Left'], ['R', 'Right']].forEach(function (cfg) {
+    legs[cfg[0]] = {
+      up: findBone(root, 'mixamorig' + cfg[1] + 'UpLeg'),
+      lo: findBone(root, 'mixamorig' + cfg[1] + 'Leg'),
+      foot: findBone(root, 'mixamorig' + cfg[1] + 'Foot')
+    };
+  });
+  return legs.L.up && legs.L.lo && legs.L.foot &&
+    legs.R.up && legs.R.lo && legs.R.foot ? legs : null;
+}
+/* 抽樣 idle clip 成段，計雙腳踝平均位做釘腳目標（wrap 本地，
+   之後角色點移動/轉向目標都跟住，企定就係固定站姿） */
+function sampleIdleFootTargets() {
+  if (!legBones || !actions.idle || !wrap) return null;
+  var act = actions.idle, dur = act.getClip().duration;
+  var sum = { L: new THREE.Vector3(), R: new THREE.Vector3() };
+  var N = 24;
+  act.reset(); act.setEffectiveWeight(1); act.play();
+  for (var i = 0; i < N; i++) {
+    act.time = dur * i / N;
+    mixer.update(0);
+    wrap.updateMatrixWorld(true);
+    ['L', 'R'].forEach(function (s) {
+      var p = new THREE.Vector3();
+      legBones[s].foot.getWorldPosition(p);
+      sum[s].add(wrap.worldToLocal(p));
+    });
+  }
+  return { L: sum.L.multiplyScalar(1 / N), R: sum.R.multiplyScalar(1 / N) };
+}
+function solveLegIK(leg, targetWorld, w, forward) {
+  if (!leg || w <= 0) return;
+  leg.up.updateWorldMatrix(true, true);
+  var H = new THREE.Vector3(), K = new THREE.Vector3(), A = new THREE.Vector3();
+  leg.up.getWorldPosition(H); leg.lo.getWorldPosition(K); leg.foot.getWorldPosition(A);
+  var footQ = new THREE.Quaternion(); leg.foot.getWorldQuaternion(footQ);
+  var L1 = H.distanceTo(K), L2 = K.distanceTo(A);
+  if (L1 < 1e-5 || L2 < 1e-5) return;
+  var toT = targetWorld.clone().sub(H);
+  var dist = THREE.MathUtils.clamp(toT.length(),
+    Math.abs(L1 - L2) + .001, L1 + L2 - .001);
+  if (toT.lengthSq() < 1e-8) return;
+  var axis = toT.normalize();
+  var T = H.clone().addScaledVector(axis, dist);
+  /* 膝頭 pole：跟返 clip 目前膝頭彎曲方向，太直就用角色前方 */
+  var pole = K.clone().sub(H).addScaledVector(axis,
+    -K.clone().sub(H).dot(axis));
+  if (pole.lengthSq() < 1e-6) pole = forward.clone()
+    .addScaledVector(axis, -forward.dot(axis));
+  if (pole.lengthSq() < 1e-6) return;
+  pole.normalize();
+  /* 餘弦定律計目標膝位 */
+  var a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist);
+  var h = Math.sqrt(Math.max(L1 * L1 - a * a, 0));
+  var Kd = H.clone().addScaledVector(axis, a).addScaledVector(pole, h);
+  aimBoneDir(leg.up, leg.lo, Kd.sub(H).normalize(), w);
+  leg.lo.updateWorldMatrix(true, true);
+  leg.lo.getWorldPosition(K);
+  aimBoneDir(leg.lo, leg.foot, T.sub(K).normalize(), w);
+  /* 腳掌方向還原 clip 原本方向，唔好俾小腿修正帶拗 */
+  leg.foot.updateWorldMatrix(true, false);
+  var pq = new THREE.Quaternion();
+  if (leg.foot.parent) leg.foot.parent.getWorldQuaternion(pq);
+  leg.foot.quaternion.slerp(pq.invert().multiply(footQ), w);
+  leg.foot.updateWorldMatrix(false, true);
+}
+function applyIdleFootPin(wrapRoot, legs, targets, w) {
+  if (!wrapRoot || !legs || !targets || w <= .001) return;
+  wrapRoot.updateMatrixWorld(true);
+  var wq = new THREE.Quaternion(); wrapRoot.getWorldQuaternion(wq);
+  var forward = new THREE.Vector3(0, 0, 1).applyQuaternion(wq);
+  ['L', 'R'].forEach(function (s) {
+    var target = wrapRoot.localToWorld(targets[s].clone());
+    solveLegIK(legs[s], target, w, forward);
+  });
 }
 
 /* ---------- 載入 ---------- */
@@ -386,15 +594,23 @@ function setupModel(hero, gltf) {
     action.timeScale = action.userData.fitScale;
     actions[clip.name] = action;
   });
-  /* 切換玩家模型：隱藏程序模型（hips 以下全部），武器 refs 換 GLB 版，
-     之後所有現有 code（劍刃顯示、炮口、蓄力球、武器換色）照舊行。
-     裝甲 overlay 喺程序模型入面一齊隱藏——GLB 冇 overlay 件，
-     裝甲換色換件喺 GLB 上做唔到（武器色照舊），見 README 限制。 */
+  /* 裝甲 overlay 掛骨（rest pose 量度，同武器一樣喺 mixer 行之前） */
+  var gearRefs = buildGearOverlays(wrap);
+  /* idle 釘腳：cache 腿骨 + 抽樣 idle 平均站姿（抽樣會郁 pose，
+     所以放喺所有 rest pose 量度之後，下面 playClip idle 會重置） */
+  legBones = cacheLegBones(wrap);
+  idleFootTargets = sampleIdleFootTargets();
+  idlePinW = 1; idleT = 1;
+  /* 切換玩家模型：隱藏程序模型（hips 以下全部），武器同裝甲 refs
+     換 GLB 版，之後所有現有 code（劍刃顯示、炮口、蓄力球、
+     applyHunterGear 裝甲開關+染色、武器換色）照舊行同一條路。 */
   if (hero.refs.hips) hero.refs.hips.visible = false;
   ['buster', 'hilt', 'blade', 'bladeCore', 'busterBody', 'busterRing',
    'muzzle', 'chargeOrb', 'chargeHalo'].forEach(function (k) {
     hero.refs[k] = weaponRefs[k];
   });
+  hero.refs.gear = gearRefs.gear;
+  hero.refs.gearMats = gearRefs.gearMats;
   playClip('idle', 0, true);
   mixer.update(0);
 }
@@ -613,6 +829,14 @@ export function updateGlbHero(dt, info) {
     else currentAction.timeScale = fit;
   }
   mixer.update(dt); /* dt 已含慢動作 x0.3 / hitstop 縮放 */
+  /* idle 釘腳：企定 idle 先釘實雙腳；出 idle 快放、入 idle
+     等 crossfade 完先慢釘，避橡筋彈腳（見上面註解） */
+  idleT = name === 'idle' && info.grounded ? idleT + dt : 0;
+  var pinTarget = idleT > .18 ? 1 : 0;
+  idlePinW += (pinTarget - idlePinW) *
+    (1 - Math.exp(-(pinTarget > idlePinW ? 4 : 25) * dt));
+  if (pinTarget === 0 && idlePinW < .001) idlePinW = 0;
+  applyIdleFootPin(wrap, legBones, idleFootTargets, idlePinW);
   /* 發射後座觸發（attackAnimT 新一輪而唔係揮劍） */
   if (attackStarted && info.saberT <= 0) {
     recoilT = .2; recoilStr = info.attackAnimT > .42 ? 1 : .65;
@@ -631,8 +855,32 @@ export function updateGlbHero(dt, info) {
 export function buildGlbPreview() {
   if (state.status !== 'ready' || !wrap) return null;
   var grp = skeletonClone(wrap);
+  /* 裝甲 overlay 一齊 clone，按名拎返 refs；material 同戰鬥模型
+     共用（clone 唔複製 material），染色自動同步，開關逐件獨立。 */
+  function gearGroup(name) { return grp.getObjectByName(name) || null; }
+  function gearMat(group) {
+    var found = null;
+    if (group) group.traverse(function (o) {
+      if (!found && o.isMesh && o.material && o.material.isMeshToonMaterial)
+        found = o.material;
+    });
+    return found;
+  }
+  var gear = {
+    head: gearGroup('glbGearHead'),
+    body: gearGroup('glbGearBody'),
+    armL: [gearGroup('glbGearArmL'), gearGroup('glbGearForeL')].filter(Boolean),
+    armR: [gearGroup('glbGearArmR'), gearGroup('glbGearForeR')].filter(Boolean),
+    footL: gearGroup('glbGearFootL'),
+    footR: gearGroup('glbGearFootR')
+  };
   var refs = {
-    gear: {}, gearMats: {},
+    gear: gear,
+    gearMats: {
+      head: gearMat(gear.head), body: gearMat(gear.body),
+      armL: gearMat(gear.armL[0]), armR: gearMat(gear.armR[0]),
+      footL: gearMat(gear.footL), footR: gearMat(gear.footR)
+    },
     buster: grp.getObjectByName('glbBuster'),
     hilt: grp.getObjectByName('glbSaber'),
     blade: grp.getObjectByName('glbBlade'),
@@ -650,10 +898,13 @@ export function buildGlbPreview() {
     idleAction.setLoop(THREE.LoopRepeat, Infinity);
     idleAction.play();
   }
+  var previewLegs = cacheLegBones(grp);
   return {
     grp: grp, refs: refs,
     poseIdle: function () {
       if (idleAction) { idleAction.time = .4; previewMixer.update(0); }
+      /* 同戰鬥 idle 一樣釘腳，預覽站姿同遊戲入面一致 */
+      applyIdleFootPin(grp, previewLegs, idleFootTargets, 1);
       grp.updateMatrixWorld(true);
     }
   };

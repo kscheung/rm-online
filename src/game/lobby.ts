@@ -369,8 +369,8 @@ function renderPreview(){
   try{pv=ensurePreview()}catch(e){return}
   var w=paletteWeaponItem(null);
   /* GLB Hunter 已載入：預覽用同一份載入結果嘅 clone（idle pose），
-     武器跟 palette 顯示+換色；裝甲 overlay 喺 GLB 上冇（見 README
-     限制）。GLB 未到/冇 GLB 就照舊程序版 builder。 */
+     裝甲 overlay 同武器跟存檔顯示+換色，同戰鬥模型一致。
+     GLB 未到/冇 GLB 就照舊程序版 builder。 */
   if(!pv.glbHunter){
     var glbPv=buildGlbPreview();
     if(glbPv){
@@ -382,7 +382,8 @@ function renderPreview(){
   }
   if(pv.glbHunter){
     var gr=pv.glbHunter.refs;
-    applyHunterGear(pv.glbHunter,{weapon:w});
+    applyHunterGear(pv.glbHunter,{head:equippedItem("head"),body:equippedItem("body"),
+      arm:equippedItem("arm"),foot:equippedItem("foot"),weapon:w});
     if(gr.buster)gr.buster.visible=!(w&&w.weaponType==="saber");
     if(gr.hilt)gr.hilt.visible=!!(w&&w.weaponType==="saber");
     if(gr.blade)gr.blade.visible=gr.bladeCore.visible=!!(w&&w.weaponType==="saber");

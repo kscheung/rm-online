@@ -185,7 +185,11 @@ export function buildHunter(){
 export function applyHunterGear(built,gear){
   var r=built.refs;gear=gear||{};
   function slot(name,item,matKeys,grpKeys){
-    grpKeys.forEach(function(k){if(r.gear[k])r.gear[k].visible=!!item});
+    /* gear[k] 可以係一組或者多組（GLB 版肩甲同前臂護板掛唔同骨） */
+    grpKeys.forEach(function(k){
+      var g=r.gear[k];if(!g)return;
+      (Array.isArray(g)?g:[g]).forEach(function(x){x.visible=!!item});
+    });
     if(item)matKeys.forEach(function(k){
       if(r.gearMats[k])r.gearMats[k].color.setHex(item.color)});
   }
