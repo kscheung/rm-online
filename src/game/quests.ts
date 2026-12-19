@@ -28,7 +28,7 @@ export var QUESTS=[
   {
     id:"ice-factory",
     name:"冰原工廠討伐作戰",
-    desc:"清除 3 波感染機械體，討伐大型 Maverick「冰原企鵝・GLACIER PENGUIN」（弱點：電屬性 ⚡）。",
+    desc:"清除 3 波感染機械體，討伐大型暴走機械體「冰原企鵝・GLACIER PENGUIN」（弱點：電屬性 ⚡）。",
     recommendedLevel:1,
     map:{id:"ice-factory-arena",name:"冰原工廠"},
     waves:[
@@ -45,7 +45,7 @@ export var QUESTS=[
       type:"boss",name:"冰原企鵝",sub:"GLACIER PENGUIN — 弱點：電屬性 ⚡",
       barName:"「冰原企鵝・GLACIER PENGUIN」",barWeak:"⚡ 弱點：電屬性技能「連鎖閃電」（手炮 palette 技能格）",
       weakKind:"elec",weakMult:1.8,resistKind:"ice",resistMult:.55,
-      warningSub:"大型 MAVERICK 接近中",
+      warningSub:"大型暴走機械體接近中",
       enrageSub:"冰原企鵝狂暴化 — 速度上升！",
       clearSub:"冰原企鵝已被擊破，工廠回復和平。返大廳換裝，再出擊！"
     },
@@ -63,7 +63,7 @@ export var QUESTS=[
   {
     id:"furnace-factory",
     name:"熔爐工廠討伐作戰",
-    desc:"清除 3 波強化感染機械體，討伐大型 Maverick「熔爐雄獅・FURNACE LION」（弱點：冰屬性 ❄，抗電）。出擊前記得將冰結散射配入 Palette！",
+    desc:"清除 3 波強化感染機械體，討伐大型暴走機械體「熔爐雄獅・FURNACE LION」（弱點：冰屬性 ❄，抗電）。出擊前記得將冰結散射配入 Palette！",
     recommendedLevel:2,
     map:{id:"furnace-factory-arena",name:"熔爐工廠",theme:"furnace"},
     waves:[
@@ -82,7 +82,7 @@ export var QUESTS=[
       weakKind:"ice",weakMult:1.8,resistKind:"elec",resistMult:.55,
       variant:"furnace",
       stats:{hp:1150,speed:3.45,dmgMult:1.15},
-      warningSub:"大型 MAVERICK 接近中 — 熔爐雄獅",
+      warningSub:"大型暴走機械體接近中 — 熔爐雄獅",
       enrageSub:"熔爐雄獅狂暴化 — 熔爐超載，速度上升！",
       clearSub:"熔爐雄獅已被擊破，熔爐工廠回復和平。返大廳預裝新武器，再出擊！"
     },

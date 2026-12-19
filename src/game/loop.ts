@@ -9,11 +9,11 @@ import { pickups } from './lobby';
 import { frameHUD, updateHUD } from './hud';
 import { glbInfo, isGlbActive } from './glbHunter';
 import { updateKeyboardCamera } from './input';
-import { LOBBY_BOUNDS, LOBBY_WALL_BOXES, STATIONS, bindLobbyUI, lobbyColliders, lobbyFadeables, lobbyGroup, openLoadout, renderLoadout, updateInteract, updateLobbyFx, updatePickups } from './lobby';
+import { FACILITIES, LOBBY_BOUNDS, LOBBY_WALL_BOXES, STATIONS, acceptQuest, bindLobbyUI, cancelAcceptedQuest, departFromTeleporter, lobbyColliders, lobbyFadeables, lobbyGroup, openLoadout, openQuestPanel, renderLoadout, tryInteract, updateInteract, teleportFxState, updateLobbyFx, updatePickups } from './lobby';
 import { animateHero, updateLock, updatePlayer } from './player';
 import { updateProjectiles, updateShockwaves } from './projectiles';
 import { camera, renderer, scene } from './scene';
-import { G, P, TEST_SLOW_SCALE, applyEquipment, currentQuest, endGame, enemies, enterLobby, hero, pruneEnemies, setSlowMotion, setTestMode, spawnEnemy, startQuest, startWave, testTimeScale, toggleSlowMotion, toggleTestMode } from './state';
+import { G, P, TEST_SLOW_SCALE, acceptedQuest, applyEquipment, currentQuest, endGame, enemies, enterLobby, hero, pruneEnemies, setAcceptedQuest, setSlowMotion, setTestMode, spawnEnemy, startQuest, startWave, testTimeScale, toggleSlowMotion, toggleTestMode } from './state';
 import { EQUIPMENT_CATALOG } from './equipment';
 import { SKILL_CATALOG } from './skills';
 import { QUESTS } from './quests';
@@ -382,6 +382,10 @@ window.__RM_TEST__={G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_
   setPaletteWeapon:setPaletteWeapon,setPaletteSkill:setPaletteSkill,
   setSubpalette:setSubpalette,skillUnlocked:skillUnlocked,
   enterLobby:enterLobby,startQuest:startQuest,currentQuest:currentQuest,
+  acceptedQuest:acceptedQuest,setAcceptedQuest:setAcceptedQuest,
+  acceptQuest:acceptQuest,cancelAcceptedQuest:cancelAcceptedQuest,
+  departFromTeleporter:departFromTeleporter,tryInteract:tryInteract,
+  openQuestPanel:openQuestPanel,updateInteract:updateInteract,
   setTestMode:setTestMode,toggleTestMode:toggleTestMode,
   setSlowMotion:setSlowMotion,toggleSlowMotion:toggleSlowMotion,
   testTimeScale:testTimeScale,TEST_SLOW_SCALE:TEST_SLOW_SCALE,
@@ -392,7 +396,7 @@ window.__RM_TEST__={G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_
   camObstacleDist:camObstacleDist,camWallDist:camWallDist,
   fadeState:fadeState,updateOcclusionFade:updateOcclusionFade,
   lobby:{group:lobbyGroup,colliders:lobbyColliders,fadeables:lobbyFadeables,
-    stations:STATIONS,bounds:LOBBY_BOUNDS,wallBoxes:LOBBY_WALL_BOXES,arenaGroup:arenaGroup},animateHero:animateHero,updatePlayer:updatePlayer,renderer:renderer,loop:loop,
+    stations:STATIONS,facilities:FACILITIES,teleportFxState:teleportFxState,updateLobbyFx:updateLobbyFx,bounds:LOBBY_BOUNDS,wallBoxes:LOBBY_WALL_BOXES,arenaGroup:arenaGroup},animateHero:animateHero,updatePlayer:updatePlayer,renderer:renderer,loop:loop,
   fx:{projectiles:projectiles,wavesFx:wavesFx,arcs:arcs,bolts:bolts,beams:beams,
     ghosts:ghosts,parts:parts,dmgNums:dmgNums,telegraph:telegraph,lockRing:lockRing},
   barrels:function(){return barrels},pickups:function(){return pickups},

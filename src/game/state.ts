@@ -26,6 +26,9 @@ initGlbHunter(hero,function(){
 export var G={
   mode:"title", /* title | lobby | playing | paused | ending | over */
   drops:[],uiOpen:null,area:"lobby",questId:QUESTS[0].id,
+  /* 任務流程：櫃台接任務（acceptedQuestId）同傳送點出發分開。
+     只存記憶體、唔入 SAVE，重新整理 / 返大廳即清除，要重新接。 */
+  acceptedQuestId:null,teleporting:false,
   time:0,kills:0,jaCount:0,wave:0,shake:0,hitstop:0,
   spawnQueue:[],spawnTimer:0,betweenTimer:0,bossSpawned:false,endTimer:0,victory:false,
   camYaw:0,camPitch:.32,lockTarget:null,lastAttackAt:-9,dragMode:false,lastLockTry:0,
@@ -113,6 +116,28 @@ export function clearQuestScene(){
 }
 /* 而家打緊邊個任務（定義喺 quests.ts registry） */
 export function currentQuest(){return QUEST_BY_ID[G.questId]||QUESTS[0]}
+export function acceptedQuest(){
+  return G.acceptedQuestId?QUEST_BY_ID[G.acceptedQuestId]||null:null;
+}
+/* 已接任務 HUD：大廳先顯示，任務名 + 前往傳送點出發提示 */
+export function updateAcceptedQuestUI(){
+  var el=$("acceptedQuest"),q=acceptedQuest();
+  if(!el)return;
+  var show=!!q&&G.mode==="lobby";
+  el.classList.toggle("hidden",!show);
+  if(show)$("acceptedQuestName").textContent=q.name;
+}
+export function setAcceptedQuest(questId){
+  if(questId&&(!QUEST_BY_ID[questId]||
+     !questUnlocked(QUEST_BY_ID[questId],SAVE.questClears))){
+    G.acceptedQuestId=null;
+  }else{
+    G.acceptedQuestId=questId||null;
+    if(questId)G.questId=questId;
+  }
+  updateAcceptedQuestUI();
+  return G.acceptedQuestId;
+}
 export function startWave(n){
   var quest=currentQuest();
   G.wave=n;
@@ -146,13 +171,16 @@ export function applyEquipment(full){
   P.we=full?P.maxWe:clamp(P.maxWe*weRatio,0,P.maxWe);
   updateHUD(true);
 }
-export function enterLobby(){
-  audioInit();clearQuestScene();G.drops=[];
+/* enterLobby()：返大廳清除已接任務（結算/放棄/死亡都要重新接）。
+   enterLobby(questId)：結算「再接同一任務」專用，返大廳即已接好，
+   玩家仍然要行去傳送點先出發，唔繞過流程。 */
+export function enterLobby(acceptedQuestId){
+  audioInit();clearQuestScene();G.drops=[];G.teleporting=false;
   setThemeTint(null);
   setLobbyVisible(true);G.area="lobby";G.mode="lobby";G.uiOpen=null;
   document.body.classList.add("playing");document.body.classList.add("lobby");showCamHint(false);
   if(document.pointerLockElement)document.exitPointerLock();
-  /* 西端傳送台出生，面向東望中央大道（任務櫃台左前、換裝終端右前） */
+  /* 西端傳送台出生，面向東望中央大道（北排左資訊、中櫃台、右傳送點） */
   P.x=-21.5;P.y=0;P.z=0;P.vx=P.vy=P.vz=0;P.ry=Math.PI/2;P.tanks=2;
   P.charging=false;P.chargeT=0;P.saberStage=0;P.saberCd=0;P.dashCd=0;
   P.iframes=0;P.dead=false;P.hurtT=0;P.healT=0;
@@ -164,11 +192,15 @@ export function enterLobby(){
     $(id).classList.add("hidden")});
   $("hud").classList.remove("hidden");
   $("bossbar").classList.add("hidden");
-  $("waveLabel").textContent="獵人總部 HUNTER HQ";
+  setAcceptedQuest(typeof acceptedQuestId==="string"?acceptedQuestId:null);
+  var aq=acceptedQuest();
+  $("waveLabel").textContent=aq?"已接任務 ACCEPTED":"獵人總部 HUNTER HQ";
   $("remainLabel").textContent="任務";$("killLabel").textContent="已完成";
   $("remainNum").textContent="—";$("timerNum").textContent="--:--";
-  $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E</b> 轉鏡頭<br>行近櫃台㩒 <b>E</b> 互動 ・ 西端接任務 / 換裝 ・ 大道東面商店街籌備中<br><b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3</div>";
-  showBanner("獵人總部","左前任務櫃台接任務 ・ 右前換裝終端 ・ 大道東面商店街",false,2200);
+  $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E</b> 轉鏡頭<br>行近櫃台㩒 <b>E</b> 互動 ・ 櫃台接任務 → 櫃台右邊傳送點出發 ・ 右前換裝<br><b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3</div>";
+  if(aq)showBanner("已接任務",aq.name+" ・ 前往傳送點出發",false,2400);
+  else showBanner("獵人總部","左邊總部資訊 ・ 中間任務櫃台接任務 ・ 接好去櫃台右邊傳送點出發",false,2200);
+  updateAcceptedQuestUI();
   updateHUD(true);
 }
 export function resetGame(){
@@ -182,14 +214,15 @@ export function resetGame(){
   $("bossbar").classList.add("hidden");
   updateHUD(true);
 }
-/* startQuest(questId)：櫃台列表揀任務時傳 id；唔傳（再出擊 /
-   重新開始掣）就重打而家嗰個任務。未解鎖任務入唔到。 */
+/* startQuest(questId)：真正開始任務，只應由大廳傳送點出發時叫
+   （櫃台只接任務，唔直接出擊）。未解鎖任務入唔到。 */
 export function startQuest(questId){
   if(typeof questId==="string"&&QUEST_BY_ID[questId]){
     if(!questUnlocked(QUEST_BY_ID[questId],SAVE.questClears))return false;
     G.questId=questId;
   }
   audioInit();setLobbyVisible(false);G.area="quest";G.uiOpen=null;
+  G.acceptedQuestId=null;G.teleporting=false;updateAcceptedQuestUI();
   setThemeTint(currentQuest().map.theme);
   G.drops=[];SAVE.quests++;persistSave();
   resetGame();
@@ -205,10 +238,11 @@ export function startQuest(questId){
   $("hud").classList.remove("hidden");
   $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E / ←→</b> 轉鏡頭<br>"+
     "<b>左鍵</b> 普攻（手炮長按蓄力 / 光劍三段）・ <b>Tab/Z/滾輪</b> 切換武器 palette<br>"+
-    "<b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> Sub Tank<br>"+
+    "<b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> 備用能源罐<br>"+
     "<b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3</div>";
   startWave(1);
   lockPointer();
+  return true;
 }
 export var startGame=startQuest;
 /* Camera control must never depend on pointer lock alone: inside an

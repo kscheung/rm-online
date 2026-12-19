@@ -1,6 +1,6 @@
 // @ts-nocheck
 /* ================= SKILL CATALOG =================
-   技能資料表（PSO2 式 Photon Arts 概念）：技能唔係背包物品，
+   技能資料表（技能格概念）：技能唔係背包物品，
    係解鎖狀態，配入武器 palette 嘅技能格使用。
    - weaponType：相容武器種類（buster 手炮 / saber 光劍），
      唔相容嘅技能唔可以配入嗰組 palette

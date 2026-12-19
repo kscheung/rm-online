@@ -1,6 +1,6 @@
 // @ts-nocheck
 /* ================= SAVE / BACKPACK / PALETTE / DROPS =================
-   localStorage 存檔（v4，PSO2 式 palette）：
+   localStorage 存檔（v4，武器 palette）：
    - items：背包實例陣列，每個實例佔一格。武器 / 裝甲逐件一個
      實例（重複件各自佔格）；補品同款重疊帶 qty，上限 stackLimit。
    - equipped：{head/body/arm/foot: 實例|null} 已裝備裝甲，

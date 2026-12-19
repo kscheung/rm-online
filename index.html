@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:,">
-<title>洛克人主題單人戰鬥 Prototype｜MAVERICK HUNTER</title>
+<title>機械獵人單人戰鬥 Prototype｜MECHA HUNTER</title>
 </head>
 <body>
 <div id="game"></div>
@@ -15,10 +15,10 @@
 
 <div id="hud" class="hidden">
   <div id="status" class="panel"><div>
-    <div class="name">HUNTER <b>X-TYPE</b> ・ 藍色裝甲獵人</div>
+    <div class="name">MECHA HUNTER <b>藍色裝甲型</b> ・ 藍色裝甲獵人</div>
     <div class="barwrap"><span class="barlabel">HP</span><div class="bar"><div class="fill" id="hpfill"></div><div class="segs"></div></div><span class="barnum" id="hpnum">100/100</span></div>
     <div class="barwrap"><span class="barlabel">WE</span><div class="bar"><div class="fill" id="wefill"></div><div class="segs"></div></div><span class="barnum" id="wenum">100/100</span></div>
-    <div id="subtank">SUB TANK <span id="tanks"></span> <span class="key">[R] 回復</span> ・ 道具快捷格 <span class="key">[6-0]</span>（大廳背包安排）</div>
+    <div id="subtank">備用能源罐 <span id="tanks"></span> <span class="key">[R] 回復</span> ・ 道具快捷格 <span class="key">[6-0]</span>（大廳背包安排）</div>
   </div></div>
 
   <div id="mission" class="panel"><div>
@@ -27,7 +27,7 @@
   </div></div>
 
   <div id="bossbar" class="panel hidden"><div>
-    <div class="bname">MAVERICK <span id="bossName">「冰原企鵝・GLACIER PENGUIN」</span></div>
+    <div class="bname">暴走機械體 ROGUE UNIT <span id="bossName">「冰原企鵝・GLACIER PENGUIN」</span></div>
     <div class="bar"><div class="fill" id="bossfill"></div><div class="segs"></div></div>
     <div class="weak" id="bossWeak">⚡ 弱點：電屬性技能「連鎖閃電」（手炮 palette 技能格）</div>
   </div></div>
@@ -53,19 +53,20 @@
     </svg>
     <div class="dot"></div>
   </div>
-  <div id="jaText">JUST!</div>
+  <div id="jaText">精準!</div>
   <div id="lockmark" class="hidden"><div id="lockhp"><div id="lockhpfill"></div></div><div class="diamond"></div></div>
   <div id="banner"><div class="big" id="bannerBig">WAVE 1</div><div class="small" id="bannerSmall">MISSION START</div></div>
-  <div id="japop">JUST ATTACK!!</div>
+  <div id="japop">精準連擊 TIMING HIT!!</div>
   <div id="dmgLayer"></div>
 
   <div id="hint" class="panel"><div>
     <b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E / ←→</b> 轉鏡頭<br>
     <b>左鍵</b> 普攻（手炮長按蓄力 / 光劍三段）・ <b>Tab/Z/滾輪</b> 切換武器 palette<br>
-    <b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> Sub Tank<br>
+    <b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> 備用能源罐<br>
     <b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3
   </div></div>
 
+  <div id="acceptedQuest" class="panel hidden"><div><span class="aq-kicker">已接任務 ACCEPTED</span><b id="acceptedQuestName"></b><span>前往傳送點出發 🌀</span></div></div>
   <button id="interactPrompt" class="panel hidden"></button>
   <div id="camHint" class="panel hidden"><div>🖱 <b>按住滑鼠拖動</b>轉鏡頭 ・ 或用 <b>Q / E</b>、<b>方向鍵</b></div></div>
 
@@ -84,10 +85,10 @@
 
 <div class="overlay" id="titleScr">
   <div class="card">
-    <div class="kicker">MAVERICK HUNTERS ・ 緊急任務</div>
+    <div class="kicker">MECHA HUNTERS ・ 緊急任務</div>
     <h1>冰原工廠<br><span class="y">討伐作戰</span></h1>
-    <div class="sub">PSO2 Classic 式任務副本 × 洛克人 X 主題單人戰鬥 Prototype。<br>
-    先入獵人總部大廳接任務，再清除 <b style="color:#ffd83d">3 波</b> 感染機械體，討伐大型 Maverick「冰原企鵝」，掉裝備同技能返大廳換裝、配 palette 再出擊！</div>
+    <div class="sub">大廳接任務、傳送出發嘅任務副本式單人戰鬥 Prototype。<br>
+    先入獵人總部大廳櫃台接任務，再去傳送點出發，清除 <b style="color:#ffd83d">3 波</b> 感染機械體，討伐大型暴走機械體「冰原企鵝」，掉裝備同技能返大廳換裝、配 palette 再出擊！</div>
     <div class="controls">
       <div><span>移動 / 鏡頭</span><b>WASD + 拖動滑鼠 / Q·E</b></div>
       <div><span>普通攻擊（手炮長按蓄力 / 光劍三段）</span><b>左鍵</b></div>
@@ -96,12 +97,12 @@
       <div><span>道具快捷格（大廳背包安排）</span><b>6 / 7 / 8 / 9 / 0</b></div>
       <div><span>Dash 閃避（無敵幀）/ 跳</span><b>Shift / Space</b></div>
       <div><span>大廳互動（接任務 / 換裝 / palette 設定）</span><b>行近㩒 E</b></div>
-      <div><span>Sub Tank 回復</span><b>R</b></div>
+      <div><span>備用能源罐回復</span><b>R</b></div>
       <div><span>測試模式（無敵・WE 無限）/ 慢動作 x0.3</span><b>F9 或 ` / F10</b></div>
     </div>
-    <div class="sub" style="font-size:12.5px">💡 攻擊後啱 Timing 再攻擊觸發 <b style="color:#ffd83d">JUST ATTACK</b>，傷害 ×1.5＋回能。普通攻擊命中回復 Weapon Energy。手機可用虛擬搖桿＋按鈕遊玩。</div>
+    <div class="sub" style="font-size:12.5px">💡 攻擊後啱 Timing 再攻擊觸發 <b style="color:#ffd83d">精準連擊</b>，傷害 ×1.5＋回能。普通攻擊命中回復 Weapon Energy。手機可用虛擬搖桿＋按鈕遊玩。</div>
     <button class="bigbtn" id="startBtn">▶ 入獵人總部 ENTER HQ</button>
-    <div class="fineprint">非官方同人 Prototype，角色與敵人均為程式生成嘅原創低多邊形模型，冇使用任何官方素材。點擊出擊後會嘗試鎖定滑鼠控制鏡頭；如果瀏覽器唔容許鎖定，按住滑鼠拖動（或 Q/E、方向鍵）一樣可以轉鏡頭。Esc / P 暫停。</div>
+    <div class="fineprint">原創 Prototype，角色與敵人均為程式生成嘅原創低多邊形模型。點擊出擊後會嘗試鎖定滑鼠控制鏡頭；如果瀏覽器唔容許鎖定，按住滑鼠拖動（或 Q/E、方向鍵）一樣可以轉鏡頭。Esc / P 暫停。</div>
   </div>
 </div>
 
@@ -110,7 +111,7 @@
     <div class="kicker">PAUSE</div>
     <h1 style="font-size:36px">作戰暫停</h1>
     <button class="bigbtn" id="resumeBtn">▶ 繼續作戰</button>
-    <button class="ghostbtn" id="restartBtn1">↻ 重新開始任務</button>
+    <button class="ghostbtn" id="restartBtn1">↻ 返大廳重新接任務</button>
     <button class="ghostbtn" id="pauseLobbyBtn">🏠 放棄任務，返大廳</button>
   </div>
 </div>
@@ -119,18 +120,18 @@
   <div class="card" style="max-width:520px">
     <div class="kicker" id="endKicker">MISSION COMPLETE</div>
     <h1 id="endTitle">討伐成功！</h1>
-    <div class="sub" id="endSub">Maverick 已被擊破，工廠回復和平。</div>
+    <div class="sub" id="endSub">暴走機械體已被擊破，工廠回復和平。</div>
     <div class="stats">
       <div class="st"><div class="v" id="stTime">00:00</div><div class="l">用時 TIME</div></div>
       <div class="st"><div class="v" id="stKills">0</div><div class="l">擊破 KILLS</div></div>
-      <div class="st"><div class="v" id="stJA">0</div><div class="l">JUST ATTACK</div></div>
+      <div class="st"><div class="v" id="stJA">0</div><div class="l">精準連擊</div></div>
       <div class="st"><div class="v" id="stRank">S</div><div class="l">評價 RANK</div></div>
     </div>
     <div class="lo-sec" style="margin-top:14px">🎁 本次掉落 DROPS</div>
     <div id="dropList"></div>
     <div class="fineprint" id="rankFormula"></div>
     <button class="bigbtn" id="endLobbyBtn">🏠 返大廳換裝</button>
-    <button class="ghostbtn" id="againBtn">↻ 直接再出擊</button>
+    <button class="ghostbtn" id="againBtn">↻ 返大廳再接同一任務</button>
   </div>
 </div>
 
@@ -139,6 +140,7 @@
     <div class="kicker">QUEST COUNTER ・ 任務櫃台</div>
     <div id="questListView">
       <h1 style="font-size:36px">任務<span class="y">列表</span></h1>
+      <div id="questAccepted" class="quest-accepted hidden"></div>
       <div id="questList" class="scroll-list"></div>
       <div class="sub" id="questStats" style="font-size:12.5px"></div>
       <button class="ghostbtn" id="questCancelBtn">離開櫃台</button>
@@ -149,7 +151,8 @@
       <div class="sub" id="questReward"></div>
       <div class="sub" id="questWeapon" style="font-size:12.5px"></div>
       <div class="sub" id="questDetailMeta" style="font-size:12.5px"></div>
-      <button class="bigbtn" id="questGoBtn">▶ 出擊 SORTIE</button>
+      <button class="bigbtn" id="questGoBtn">✔ 接任務 ACCEPT</button>
+      <button class="ghostbtn hidden" id="questCancelAcceptedBtn">✕ 取消已接任務</button>
       <button class="ghostbtn" id="questBackBtn">↩ 返回任務列表</button>
     </div>
   </div>

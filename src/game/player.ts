@@ -311,7 +311,7 @@ export function useSubpalette(slotIdx){
 }
 export function tryHeal(){
   if(G.mode!=="playing"||P.dead)return;
-  if(P.tanks<=0){SFX.empty();spawnDmgNum(P.x,P.y+2.9,P.z,"SUB TANK 空！","hurt",16);return}
+  if(P.tanks<=0){SFX.empty();spawnDmgNum(P.x,P.y+2.9,P.z,"備用能源罐空！","hurt",16);return}
   if(P.hp>=P.maxHp){spawnDmgNum(P.x,P.y+2.9,P.z,"HP 全滿","ice",16);return}
   P.tanks--;P.hp=clamp(P.hp+52,0,P.maxHp);P.healT=.8;SFX.heal();
   spawnParticles(P.x,P.y+1.2,P.z,34,0x51ff8a,3,.8,1.1,-3,3.5);

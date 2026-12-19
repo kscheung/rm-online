@@ -261,7 +261,7 @@ export function buildHeavy(){ /* bulky turtle-turret walker */
   part(body,box(.8,.5,.3),0xff8a3d,1.15,.45,.5,{rz:-.3});
   return {grp:g,refs:refs};
 }
-export function buildBoss(variant){ /* giant Maverick; variant 揀配色/配件，骨架共用 */
+export function buildBoss(variant){ /* giant rogue machine; variant 揀配色/配件，骨架共用 */
   var g=new THREE.Group(),refs={};
   var furnace=variant==="furnace";
   /* 預設冰原企鵝配色；furnace = 熔爐雄獅橙紅配色 + 鬃毛配件 */

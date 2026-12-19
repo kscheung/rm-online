@@ -637,7 +637,7 @@ function playClip(name, fade, restart) {
   state.current = resolved;
   return true;
 }
-/* ---------- 洛克人式瞄準姿勢修正 ----------
+/* ---------- 手炮瞄準姿勢修正 ----------
    clip 本身（1H Magic Attack）係收手→推出→收返，蓄力定格同
    移動/跳躍中射擊都唔會保持瞄準。呢層喺 mixer 之後程序修正：
    右上臂+前臂前伸水平、炮口對正角色前方、胸輕微側身
@@ -704,7 +704,7 @@ function applyAimPose(dt, info, aiming) {
         new THREE.Quaternion().setFromAxisAngle(up, delta), w);
     }
   }
-  /* 右臂：上臂+前臂都前伸水平（洛克人炮臂） */
+  /* 右臂：上臂+前臂都前伸水平（手炮炮臂） */
   aimBoneDir(aimBones.rArm, aimBones.rFore, aimDir, w);
   aimBoneDir(aimBones.rFore, aimBones.rHand, aimDir, w);
   /* 腕：炮口 +Z 對正瞄準方向、炮頂鰭向上（clip 手腕扭轉唔再帶歪炮） */

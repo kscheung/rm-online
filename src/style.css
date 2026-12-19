@@ -47,7 +47,7 @@
   #bossfill{background:linear-gradient(180deg,#ff9db1,#f02d4e 55%,#a30f2c)}
   #bossbar .weak{font-size:11px;font-weight:900;color:#ffe45e;text-shadow:1px 1px 0 #000;margin-top:3px}
 
-  /* PSO2 式 palette bar：組指示 + 目前武器 + 技能格 + subpalette */
+  /* 武器 palette bar：組指示 + 目前武器 + 技能格 + subpalette */
   #paletteBar{position:absolute;left:50%;transform:translateX(-50%);
     bottom:calc(12px + env(safe-area-inset-bottom,0px) + var(--bottom-padding,0px));
     display:flex;align-items:stretch;gap:8px;pointer-events:auto;
@@ -187,6 +187,18 @@
   #interactPrompt{position:absolute;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px) + var(--bottom-padding,0px));
     transform:translateX(-50%) skewX(-8deg);padding:9px 22px;font-size:16px;font-weight:900;color:#fff;pointer-events:auto;white-space:nowrap}
   #interactPrompt b{color:#ffd83d}
+  #acceptedQuest{position:absolute;left:50%;bottom:calc(150px + env(safe-area-inset-bottom,0px) + var(--bottom-padding,0px));
+    transform:translateX(-50%) skewX(-8deg);padding:8px 20px;text-align:center;white-space:nowrap;max-width:94vw}
+  #acceptedQuest .aq-kicker{display:block;font-size:10.5px;font-weight:900;letter-spacing:.28em;color:#7dd7ff}
+  #acceptedQuest b{display:block;font-size:17px;font-weight:900;font-style:italic;color:#ffd83d;text-shadow:2px 2px 0 #000}
+  #acceptedQuest span:last-child{font-size:12px;font-weight:900;color:#dff4ff}
+  .quest-accepted{margin-top:10px;padding:9px 12px;background:#123a7d;border:3px solid #ffd83d;
+    font-size:13.5px;font-weight:800;color:#dff4ff;line-height:1.55;transform:skewX(-4deg)}
+  .quest-accepted b{color:#ffd83d}
+  .quest-accepted button{margin-left:8px;padding:4px 10px;font-weight:900;color:#111;
+    background:linear-gradient(180deg,#ffe45e,#ffb800);border:3px solid #0a0a12;box-shadow:3px 3px 0 #000}
+  .q-row.accepted{border-color:#ffd83d;background:#17457f}
+  .q-accepted-badge{color:#ffd83d;font-weight:900}
   #tInteract{left:50%;transform:translateX(-50%);bottom:calc(210px + env(safe-area-inset-bottom,0px) + var(--bottom-padding,0px));
     width:auto;height:56px;padding:0 26px;border-radius:28px;background:rgba(255,184,0,.85);color:#111;font-size:17px}
   .lo-sec{margin:14px 0 6px;font-size:12px;font-weight:900;letter-spacing:.25em;color:#7dd7ff}

@@ -39,7 +39,7 @@ export function frameHUD(dt){
 }
 
 
-/* ---------- PSO2 式 palette bar（底部中央）----------
+/* ---------- 武器 palette bar（底部中央）----------
    [palette 組指示 1-3] [目前武器] [技能格 1/2/3] [subpalette 6-0]
    只喺內容變咗先重畫 DOM（簽名比對），唔阻㩒掣；㩒掣事件由
    input.ts 用 data 屬性委派。WE 唔夠嘅技能格灰暗。 */

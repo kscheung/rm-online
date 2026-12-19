@@ -48,7 +48,7 @@ export function killEnemy(e){
   if(cdrop){G.drops.push(cdrop);spawnDropFx(e.x+.9,e.y,e.z+.6,cdrop)}
   if(e.type==="boss"){
     telegraph.visible=false;
-    showBanner("MAVERICK DOWN!!","討伐成功",false,2400);
+    showBanner("ROGUE UNIT DOWN!!","討伐成功",false,2400);
     G.mode="ending";G.endTimer=2.2;G.victory=true;
     spawnShockwave(e.x,e.z,16,0,0xffd83d);
   }

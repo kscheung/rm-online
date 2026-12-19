@@ -1,19 +1,22 @@
 // @ts-nocheck
 /* ================= LOBBY / LOADOUT UI / DROP PICKUPS =================
-   獵人總部大廳（長型版 60.6×24.6，樓底 13.2）：參考 PSO2 經典大廳
+   獵人總部大廳（長型版 60.6×24.6，樓底 13.2）：長型宏偉大堂
    做法原創設計——西端任務區（任務櫃台 / 換裝終端 / 資訊區 / 徽章
    大屏），中央大堂地磚直通東端商店街（裝備商店、補品商店、強化工房
    同技能/公會預留店位沿街成排店面，地面只用地墊/地磚分區，
    唔畫馬路中線導引線），高牆大窗、貼牆上層走廊（冇斜撐）、吊掛
    橫幅吊屏做宏偉層次，東端全幅大窗望城市。唔設柱阻路，任務區
-   路中間唔放植栽，全息台放中央南側。商店/工房/預留店位係「籌備中」預留位：有店面招牌、
+   路中間唔放植栽，全息台放中央南側。任務區北排（面向櫃台計）：
+   左邊總部資訊 counter（x=-27.3）、中間任務櫃台（x=-19.6，正對玩家）、
+   右邊傳送點（x=-11.6,z=-9.6）。任務流程：櫃台接任務 →
+   右邊傳送點（未接任務熄機無特效，接好特效半秒 fade in）出發先開始；商店/工房/預留店位係「籌備中」預留位：有店面招牌、
    行近有提示，未實作系統唔開假介面。行近互動點出提示（E 鍵 /
    點提示掣 / 手機互動掣）。方向約定同戰鬥一致：
    forward = (sin ry, cos ry)，玩家喺西端傳送台出生面向東（大道），
    鏡頭喺西面後方。大廳物件同 arena 互斥顯示（setLobbyVisible）。 */
 import * as THREE from 'three';
 import { SFX } from './audio';
-import { spawnDmgNum, spawnParticles } from './fx';
+import { showBanner, spawnBeam, spawnDmgNum, spawnParticles } from './fx';
 import { applyHunterGear, buildHunter } from './characters';
 import { buildGlbPreview } from './glbHunter';
 import { BACKPACK_CAPACITY, EQUIPMENT_BY_ID, EQUIPMENT_CATALOG, SLOT_NAMES, SLOT_ORDER, equipmentInSlot } from './equipment';
@@ -26,7 +29,7 @@ import { SAVE, SUBPALETTE_KEYS, backpackFull, backpackOver, backpackUsed,
   setSubpalette, skillUnlocked, sortBackpack, unequipSlot } from './save';
 import { arenaGroup } from './arena';
 import { OUTLINE_MAT, box, cyl, glowMat, gradientMap, part, scene, sph } from './scene';
-import { G, P, applyEquipment, startQuest } from './state';
+import { G, P, acceptedQuest, applyEquipment, setAcceptedQuest, startQuest, updateAcceptedQuestUI } from './state';
 import { $, clamp } from './util';
 
 export var LOBBY_BOUNDS={x:28.9,zMin:-11.2,zMax:11.2};
@@ -37,10 +40,14 @@ export var LOBBY_BOUNDS={x:28.9,zMin:-11.2,zMax:11.2};
    加新設施就加一項（外觀 builder 按 type 砌，reserved 係空地標記）。
    enabled:false = 籌備中，行近只出提示，㩒 E 唔開任何介面。 */
 export var FACILITIES=[
+  {id:"info",name:"總部資訊",label:"總部資訊",type:"info",enabled:true,
+   action:"查看資訊",x:-27.3,z:-7.9,theme:0x19c8ff,sign:["獵人總部","HUNTER HQ"]},
   {id:"quest",name:"任務櫃台",label:"任務櫃台",type:"quest",enabled:true,
-   action:"接任務",x:-23,z:-6.8,theme:0xffd83d,sign:["任務櫃台","QUEST COUNTER"]},
+   action:"接任務",x:-19.6,z:-6.8,theme:0xffd83d,sign:["任務櫃台","QUEST COUNTER"]},
   {id:"loadout",name:"換裝終端",label:"換裝終端",type:"loadout",enabled:true,
    action:"換裝",x:-23,z:6.8,theme:0x51ff8a,sign:["換裝終端","LOADOUT"]},
+  {id:"teleporter",name:"傳送點",label:"傳送點",type:"teleport",enabled:true,
+   action:"傳送出發",x:-11.6,z:-9.6,theme:0x19c8ff,sign:["傳送點","TELEPORTER"]},
   {id:"equip-shop",name:"裝備商店",label:"裝備商店",type:"shop-equipment",
    enabled:false,status:"籌備中",action:"買賣裝備",x:8.5,z:-7.7,
    theme:0xff8a3d,sign:["裝備商店","EQUIPMENT SHOP"]},
@@ -74,7 +81,14 @@ export var LOBBY_WALL_BOXES=[
 /* 玩家碰撞 AABB（XZ 平面 + 高度 h）：唔好穿櫃台/終端/全息台/傢俬 */
 export var lobbyColliders=[];
 function collide(x0,z0,x1,z1,h){lobbyColliders.push({x0:x0,z0:z0,x1:x1,z1:z1,h:h||2})}
-var lobbyAnim={holo:null,rings:[],padRing:null,orbs:[]};
+var lobbyAnim={holo:null,rings:[],padRing:null,orbs:[],teleportRings:[],teleportBeam:null,teleportCore:null,teleportFx:[],teleportFade:0};
+/* 測試/量度用：傳送點特效 fade 進度同可見件數 */
+export function teleportFxState(){
+  return {fade:lobbyAnim.teleportFade,
+    visible:lobbyAnim.teleportFx.filter(function(m){return m.visible}).length,
+    total:lobbyAnim.teleportFx.length,
+    opacities:lobbyAnim.teleportFx.map(function(m){return +m.material.opacity.toFixed(3)})};
+}
 export function updateLobbyFx(dt){
   if(!lobbyGroup.visible)return;
   var t=performance.now()*.001;
@@ -87,6 +101,31 @@ export function updateLobbyFx(dt){
   });
   if(lobbyAnim.padRing)
     lobbyAnim.padRing.material.opacity=.62+Math.sin(t*3.2)*.25;
+  /* 傳送點特效開關：未接任務完全熄機（光圈/光束/懸浮環/柱身
+     發光件全部隱藏，唔播動畫）；接好任務特效半秒 fade in，
+     取消/返大廳清除已接狀態半秒 fade out（對稱，唔即著即熄）。
+     每件發光件記住原本 opacity（userData.baseOpacity），
+     實際 opacity = base × fade；fade=0 先完全隱藏。 */
+  var teleTarget=G.acceptedQuestId?1:0;
+  if(lobbyAnim.teleportFade<teleTarget)
+    lobbyAnim.teleportFade=Math.min(teleTarget,lobbyAnim.teleportFade+dt/.5);
+  else if(lobbyAnim.teleportFade>teleTarget)
+    lobbyAnim.teleportFade=Math.max(teleTarget,lobbyAnim.teleportFade-dt/.5);
+  var teleFade=lobbyAnim.teleportFade;
+  lobbyAnim.teleportFx.forEach(function(m){
+    m.visible=teleFade>0.001;
+    m.material.opacity=(m.userData.baseOpacity==null?.9:m.userData.baseOpacity)*teleFade;
+  });
+  if(teleFade>0.001){
+    lobbyAnim.teleportRings.forEach(function(r,i){
+      r.rotation.z+=dt*1.5*(i%2?-1:1);
+      r.position.y=r.userData.baseY+Math.sin(t*1.8+i*1.7)*.08;
+    });
+    if(lobbyAnim.teleportBeam)
+      lobbyAnim.teleportBeam.material.opacity=(.27+Math.sin(t*3.4)*.035)*teleFade;
+    if(lobbyAnim.teleportCore)
+      lobbyAnim.teleportCore.material.opacity=(.8+Math.sin(t*3.4)*.12)*teleFade;
+  }
   lobbyAnim.orbs.forEach(function(o,i){
     var a=t*1.15+i*Math.PI*2/3;
     o.position.set(Math.cos(a)*1.45,2.35+Math.sin(t*2+i)*.22,Math.sin(a)*1.45);
@@ -190,6 +229,7 @@ function windowTexture(seed){
   padCore.renderOrder=11;lobbyGroup.add(padCore);
   /* 互動點地面光圈（由 FACILITIES registry 生成；籌備中淡啲） */
   FACILITIES.forEach(function(f){
+    if(f.type==="teleport")return; /* 傳送點有自己嘅傳送台光圈 */
     var r=new THREE.Mesh(new THREE.RingGeometry(1.05,1.35,36),
       glowMat(f.theme,f.enabled?.85:.45));
     r.rotation.x=-Math.PI/2;r.position.set(f.x,.05,f.z);r.renderOrder=11;
@@ -364,9 +404,11 @@ function windowTexture(seed){
   }
   hangingSign(-11,["獵人總部","HUNTER HQ"]);
   hangingSign(4.5,["商店街","SHOPPING STREET"]);
-  /* ---------- 任務櫃台（西端北側，斜向大道） ---------- */
-  var counter=new THREE.Group();counter.position.set(-23,0,-10.15);
-  counter.rotation.y=.22;lobbyGroup.add(counter);
+  /* ---------- 任務櫃台（任務區北排居中 x=-19.6，正對玩家唔斜） ----------
+     兩翼連主櫃台總闊約 x=-24.9…-14.3：左邊資訊 counter 右緣 -25.5
+     （間距 .6），右邊傳送台左緣 -13.75（間距 .55），唔重疊。 */
+  var counter=new THREE.Group();counter.position.set(-19.6,0,-10.15);
+  counter.rotation.y=0;lobbyGroup.add(counter);
   part(counter,box(6.6,1.3,1.7),LIGHT,0,.72,0,{receive:true,ol:1.03});
   part(counter,box(7,.24,2.05),PANEL,0,1.48,0,{ol:1.03});
   flat(counter,box(6.2,.78,.1),0x0e2c52,0,.72,.88);
@@ -392,9 +434,9 @@ function windowTexture(seed){
   });
   sign(counter,["任務櫃台","QUEST COUNTER"],5.6,0,4.85,.55);
   lobbyFadeables.push({grp:counter,kind:"station",boxes:[
-    [-28.7,0,-11.9,-17.3,1.65,-8.5],[-26.6,1.7,-11.4,-19.4,4.05,-9.3],
-    [-25.9,4.0,-10.6,-20.1,5.75,-8.9]]});
-  collide(-28.6,-11.9,-17.4,-8.65,1.6);
+    [-25.0,0,-11.9,-14.2,1.65,-8.5],[-23.2,1.7,-11.4,-16.0,4.05,-9.3],
+    [-22.5,4.0,-10.6,-16.7,5.75,-8.9]]});
+  collide(-24.95,-11.9,-14.25,-8.65,1.6);
   /* ---------- 換裝終端（西端南側）+ 裝甲展示櫃 ---------- */
   var term=new THREE.Group();term.position.set(-23,0,10.15);
   term.rotation.y=Math.PI-.22;lobbyGroup.add(term);
@@ -439,9 +481,11 @@ function windowTexture(seed){
     [-19.2,0,9.7,-17.2,3.2,11.6]]});
   collide(-25.0,9.05,-21.0,11.9,1.35);
   collide(-19.05,9.85,-17.35,11.55,3.1);
-  /* ---------- 資訊區（北側，任務櫃台東鄰）+ 膠囊展示櫃 ---------- */
-  var infoGrp=new THREE.Group();infoGrp.position.set(-16.8,0,-10.35);
-  infoGrp.rotation.y=.18;lobbyGroup.add(infoGrp);
+  /* ---------- 總部資訊 counter（任務櫃台左邊 x=-27.3，正對玩家） ----------
+     闊 3.6（x=-29.1…-25.5），西牆內面 -29.6、櫃台左翼 -24.9，
+     兩邊各留約 .5–.6 間距，唔重疊。膠囊展示櫃移去傳送點東鄰。 */
+  var infoGrp=new THREE.Group();infoGrp.position.set(-27.3,0,-10.35);
+  infoGrp.rotation.y=0;lobbyGroup.add(infoGrp);
   part(infoGrp,box(3.4,1.05,1.5),PANEL,0,.55,0,{receive:true,ol:1.04});
   part(infoGrp,box(3.6,.2,1.7),DEEP,0,1.16,0,{ol:1.04});
   glow(infoGrp,box(3.4,.15,.1),CYAN,0,.88,.78,.95);
@@ -463,8 +507,8 @@ function windowTexture(seed){
   [-1.45,1.45].forEach(function(x){
     part(infoGrp,cyl(.09,.13,1.5,8),DEEP,x,1.85,-.55,{ol:1.1});});
   sign(infoGrp,["獵人總部","HUNTER HQ"],4.4,0,4.55,.2);
-  var case2=new THREE.Group();case2.position.set(-13.2,0,-10.65);
-  case2.rotation.y=.25;lobbyGroup.add(case2);
+  var case2=new THREE.Group();case2.position.set(-7.9,0,-10.65);
+  case2.rotation.y=0;lobbyGroup.add(case2);
   part(case2,box(1.7,.5,1.1),DEEP,0,.25,0,{ol:1.05});
   glow(case2,cyl(.62,.72,.16,20),CYAN,0,.58,0,.85);
   var capsule=part(case2,new THREE.CapsuleGeometry(.34,.75,6,14),WHITE,0,1.55,0,{ol:1.06});
@@ -475,12 +519,12 @@ function windowTexture(seed){
   caseGlass2.position.y=1.75;caseGlass2.renderOrder=10;case2.add(caseGlass2);
   flat(case2,box(1.75,.16,1.15),DEEP,0,3.05,0);
   lobbyFadeables.push({grp:infoGrp,kind:"info",boxes:[
-    [-18.9,0,-11.9,-14.7,1.35,-9.1],[-18.6,1.5,-11.9,-15,4.0,-9.7],
-    [-18.8,3.9,-11.2,-14.8,5.5,-9.4]]});
+    [-29.2,0,-11.9,-25.4,1.35,-9.4],[-29.0,1.5,-11.9,-25.6,4.0,-9.9],
+    [-29.1,3.9,-11.2,-25.5,5.5,-9.6]]});
   lobbyFadeables.push({grp:case2,kind:"info",boxes:[
-    [-14.2,0,-11.6,-12.2,3.2,-9.7]]});
-  collide(-18.8,-11.9,-14.8,-9.25,1.35);
-  collide(-14.05,-11.55,-12.35,-9.85,3.1);
+    [-8.8,0,-11.6,-7.0,3.2,-9.7]]});
+  collide(-29.15,-11.9,-25.45,-9.45,1.35);
+  collide(-8.75,-11.55,-7.05,-9.85,3.1);
   /* ---------- 商店街店面（東端兩側成排） ----------
      外觀由 FACILITIES registry 驅動（招牌/主題色/位置），props 按 type 分。
      本地座標：店面正面 +z，背櫃貼牆 -z；北側店 ry=0、南側店 ry=π。
@@ -645,6 +689,69 @@ function windowTexture(seed){
   }
   lobbyFadeables.push({grp:holoGrp,kind:"hologram",cyl:{x:-1,z:6.9,r:2.05,h:3.6}});
   collide(-2.95,4.95,.95,8.85,.8);
+  /* ---------- 出發傳送點（任務櫃台右邊 x=-11.6,z=-9.6，貼北牆） ----------
+     任務流程第二步：櫃台接好任務，行去櫃台右邊傳送點㩒 E
+     先出發。傳送台係貼地圓台（可企上去，左矮柱 -13.87 同櫃台
+     右翼 -14.25 間距 .38，右矮柱 -9.33 同膠囊展示櫃 -8.75 間距 .26），
+     兩側貼北牆矮柱（有碰撞）+ 北牆招牌 + 懸浮光環入淡出清單。
+     特效開關：所有發光件入 lobbyAnim.teleportFx，未接任務全部
+     隱藏熄機（只剩台面/矮柱/招牌等靜態裝置），接好半秒 fade in。 */
+  var teleFac=facilityById("teleporter");
+  var teleGrp=new THREE.Group();teleGrp.name="teleporter";
+  teleGrp.position.set(teleFac.x,0,teleFac.z);
+  lobbyGroup.add(teleGrp);
+  function teleFx(m){m.visible=false;m.userData.baseOpacity=m.material.opacity;
+    m.material.opacity=0;lobbyAnim.teleportFx.push(m);return m}
+  flat(teleGrp,cyl(1.7,1.85,.14,36),DEEP,0,.07,0,{receive:true});
+  flat(teleGrp,cyl(1.45,1.56,.1,36),PANEL,0,.16,0,{receive:true});
+  var teleRing=new THREE.Mesh(new THREE.RingGeometry(1.12,1.42,44),
+    glowMat(CYAN,.9));
+  teleRing.rotation.x=-Math.PI/2;teleRing.position.y=.22;teleRing.renderOrder=11;
+  teleGrp.add(teleFx(teleRing));
+  var teleCore=new THREE.Mesh(new THREE.CircleGeometry(.82,36),
+    glowMat(0x8fe8ff,.8));
+  teleCore.rotation.x=-Math.PI/2;teleCore.position.y=.22;teleCore.renderOrder=11;
+  teleGrp.add(teleFx(teleCore));lobbyAnim.teleportCore=teleCore;
+  for(var ta=0;ta<8;ta++){
+    var ang=ta*Math.PI/4;
+    var tick=teleFx(glow(teleGrp,box(.36,.06,.13),YELL,
+      Math.cos(ang)*1.6,.17,Math.sin(ang)*1.6,.9));
+    tick.rotation.y=-ang;
+  }
+  var teleBeam=new THREE.Mesh(
+    new THREE.CylinderGeometry(.32,1.0,3.5,28,1,true),
+    new THREE.MeshBasicMaterial({color:0x19c8ff,transparent:true,opacity:.27,
+      blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));
+  teleBeam.position.y=1.95;teleBeam.renderOrder=9;teleGrp.add(teleFx(teleBeam));
+  lobbyAnim.teleportBeam=teleBeam;
+  /* 淡出組：兩側貼北牆矮柱 + 懸浮環 + 北牆招牌（台面本身唔淡） */
+  var teleFade=new THREE.Group();teleFade.name="teleporter-fade";
+  teleFade.position.set(teleFac.x,0,teleFac.z);
+  lobbyGroup.add(teleFade);
+  [-1,1].forEach(function(side){
+    var px=side*1.95;
+    part(teleFade,box(.55,2.6,.55),PANEL,px,1.3,-1.65,{receive:true,ol:1.04});
+    part(teleFade,box(.7,.18,.7),DEEP,px,2.68,-1.65,{ol:1.04});
+    flat(teleFade,box(.4,.95,.07),0x0e2c52,px,1.75,-1.35); /* 熄機暗屏 */
+    teleFx(glow(teleFade,box(.34,.85,.05),0x5fc9ff,px,1.75,-1.3,.8));
+    teleFx(glow(teleFade,box(.1,1.9,.05),CYAN,px+side*.24,1.15,-1.35,.95));
+    teleFx(glow(teleFade,sph(.11,12,9),YELL,px,2.42,-1.32,.95));
+    collide(teleFac.x+px-.32,teleFac.z-1.95,
+            teleFac.x+px+.32,teleFac.z-1.35,2.6);
+  });
+  [[1.45,3.55,CYAN],[1.05,3.95,YELL]].forEach(function(cfg){
+    var ring=teleFx(glow(teleFade,new THREE.TorusGeometry(cfg[0],.06,10,52),
+      cfg[2],0,cfg[1],0,.9));
+    ring.rotation.x=Math.PI/2;ring.userData.baseY=cfg[1];
+    lobbyAnim.teleportRings.push(ring);
+  });
+  /* 招牌貼北牆望南（玩家方向），下面光帶屬特效、未接唔著 */
+  sign(teleFade,teleFac.sign,3.4,0,4.75,-2.08,0);
+  teleFx(glow(teleFade,box(3.4,.1,.08),CYAN,0,4.12,-2.05,.85));
+  lobbyFadeables.push({grp:teleFade,kind:"teleporter",boxes:[
+    [teleFac.x-2.3,0,teleFac.z-2.0,teleFac.x-1.6,2.85,teleFac.z-1.25],
+    [teleFac.x+1.6,0,teleFac.z-2.0,teleFac.x+2.3,2.85,teleFac.z-1.25],
+    [teleFac.x-1.9,3.3,teleFac.z-2.2,teleFac.x+1.9,5.4,teleFac.z+1.6]]});
   /* ---------- 傢俬 / 植栽（大道兩側，唔入大道、唔設柱） ---------- */
   function planter(x,z,ry){
     var g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry||0;
@@ -665,7 +772,7 @@ function windowTexture(seed){
   planter(-9,-4.7);planter(-9,4.7);
   planter(2.5,-4.7);
   planter(26.8,-6.5);planter(26.8,6.5);       /* 東端休息區 */
-  planter(-28.3,-6.8,Math.PI/2);planter(-28.3,6.8,Math.PI/2); /* 西端牆邊 */
+  planter(-28.3,6.8,Math.PI/2); /* 西端南牆邊（北側係資訊 counter） */
   function bench(x,z,ry){
     var g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;
     lobbyGroup.add(g);
@@ -707,7 +814,7 @@ export var nearStation=null;
 export var nearFacility=null;
 export function updateInteract(){
   nearStation=null;nearFacility=null;
-  if(G.mode!=="lobby"){$("interactPrompt").classList.add("hidden");
+  if(G.mode!=="lobby"||G.teleporting){$("interactPrompt").classList.add("hidden");
     $("tInteract").classList.add("hidden");return}
   var best=3.4;
   FACILITIES.forEach(function(f){
@@ -716,7 +823,18 @@ export function updateInteract(){
   });
   nearStation=nearFacility;
   var el=$("interactPrompt");
-  if(nearFacility&&nearFacility.enabled){
+  if(nearFacility&&nearFacility.type==="teleport"){
+    var aq=acceptedQuest();
+    if(aq){
+      el.innerHTML="<b>[E]</b> 傳送出發 ・ "+aq.name;
+      $("tInteract").textContent="出發";
+    }else{
+      el.innerHTML="🌀 傳送點 ・ 先去任務櫃台接任務";
+      $("tInteract").textContent="先接任務";
+    }
+    el.classList.remove("hidden");
+    $("tInteract").classList.remove("hidden");
+  }else if(nearFacility&&nearFacility.enabled){
     el.innerHTML="<b>[E]</b> "+nearFacility.action+" ・ "+nearFacility.name;
     el.classList.remove("hidden");
     $("tInteract").textContent=nearFacility.action;
@@ -731,11 +849,70 @@ export function updateInteract(){
   }
 }
 export function tryInteract(){
-  if(G.mode!=="lobby"||!nearFacility)return false;
+  if(G.mode!=="lobby"||G.teleporting||!nearFacility)return false;
   if(!nearFacility.enabled){SFX.empty();return false} /* 籌備中：唔開介面 */
-  if(nearFacility.type==="quest")openQuestPanel();
+  if(nearFacility.type==="info"){
+    var aq2=acceptedQuest();
+    showBanner("獵人總部資訊",aq2
+      ?"已接任務："+aq2.name+" ・ 去任務櫃台右邊傳送點出發"
+      :"任務櫃台接任務 ・ 接好去櫃台右邊傳送點出發 ・ 南面換裝終端",
+      false,2600);
+    SFX.ja();
+  }
+  else if(nearFacility.type==="quest")openQuestPanel();
   else if(nearFacility.type==="loadout")openLoadout();
+  else if(nearFacility.type==="teleport")return departFromTeleporter();
   else return false;
+  return true;
+}
+/* 傳送點出發：未接任務只提示；已接先傳送特效 + 短暫倒數，
+   之後先真正 startQuest。傳送期間鎖移動/互動（uiOpen="teleport"），
+   唔好行開咗都照出發。任務變咗未解鎖（例如重置存檔）就取消已接。 */
+export function departFromTeleporter(){
+  var aq=acceptedQuest();
+  if(!aq){
+    SFX.empty();
+    showBanner("未接任務","先去任務櫃台接任務，再返傳送點出發",false,2000);
+    return false;
+  }
+  if(!questUnlocked(aq,SAVE.questClears)){
+    setAcceptedQuest(null);SFX.empty();
+    showBanner("任務未解鎖","已取消接任務，請去櫃台重新揀",false,2000);
+    return false;
+  }
+  var questId=aq.id;
+  G.teleporting=true;G.uiOpen="teleport";
+  $("interactPrompt").classList.add("hidden");
+  $("tInteract").classList.add("hidden");
+  spawnBeam(P.x,P.z,2.2,0x19c8ff);
+  spawnParticles(P.x,1.4,P.z,42,0x19c8ff,5,.9,1.4,-1,4);
+  spawnParticles(P.x,2.2,P.z,24,0xffd83d,3.5,.9,1,-1,3);
+  SFX.teleport();
+  showBanner("傳送中…",aq.name+" ・ 出發！",false,1200);
+  setTimeout(function(){
+    if(G.mode!=="lobby"||!G.teleporting)return;
+    G.teleporting=false;G.uiOpen=null;
+    if(!startQuest(questId)){
+      /* 出發失敗（理論上唔會）：回復大廳操作，已接狀態保留再試 */
+      updateAcceptedQuestUI();
+    }
+  },850);
+  return true;
+}
+/* 櫃台接任務 / 取消：只改已接狀態，唔即刻出擊 */
+export function acceptQuest(questId){
+  var q=QUEST_BY_ID[questId];
+  if(!q||!questUnlocked(q,SAVE.questClears))return false;
+  setAcceptedQuest(questId);
+  closePanels();
+  SFX.ja();
+  showBanner("已接任務",q.name+" ・ 前往傳送點出發",false,2400);
+  return true;
+}
+export function cancelAcceptedQuest(){
+  if(!G.acceptedQuestId)return false;
+  setAcceptedQuest(null);
+  SFX.empty();
   return true;
 }
 
@@ -776,12 +953,27 @@ export function renderQuestList(){
   selectedQuestId=null;
   $("questListView").classList.remove("hidden");
   $("questDetailView").classList.add("hidden");
+  var aq=acceptedQuest();
+  var banner=$("questAccepted");
+  if(aq){
+    banner.innerHTML="✔ 已接任務：<b>"+aq.name+"</b> ・ 前往傳送點出發"+
+      "<button type='button' data-cancel-accepted>取消任務</button>"+
+      "<br><small>揀其他任務可以改接；接好之後可以先去換裝 / 商店街。</small>";
+    banner.classList.remove("hidden");
+    banner.querySelector("[data-cancel-accepted]").addEventListener("click",function(){
+      cancelAcceptedQuest();renderQuestList();
+    });
+  }else{
+    banner.innerHTML="";banner.classList.add("hidden");
+  }
   $("questList").innerHTML=QUESTS.map(function(q){
     var unlocked=questUnlocked(q,SAVE.questClears);
     var clears=SAVE.questClears[q.id]||0;
-    return "<button class='q-row"+(unlocked?"":" locked")+"' data-quest='"+q.id+"'"+
-      (unlocked?"":" disabled")+">"+
-      "<span class='q-main'><b>"+(unlocked?"":"🔒 ")+q.name+"</b>"+
+    var isAccepted=G.acceptedQuestId===q.id;
+    return "<button class='q-row"+(unlocked?"":" locked")+(isAccepted?" accepted":"")+
+      "' data-quest='"+q.id+"'"+(unlocked?"":" disabled")+">"+
+      "<span class='q-main'><b>"+(unlocked?"":"🔒 ")+q.name+
+      (isAccepted?" <span class='q-accepted-badge'>✔ 已接</span>":"")+"</b>"+
       "<small>Boss："+q.boss.name+" ・ "+q.map.name+"<br>"+
       (unlocked?rewardSummary(q):questLockText(q))+"</small></span>"+
       "<span class='q-meta'>推薦 Lv."+q.recommendedLevel+
@@ -812,6 +1004,14 @@ export function openQuestDetail(questId){
   }).join(" ・ ")+" ・ 戰鬥中 Tab/Z/滾輪切換";
   $("questDetailMeta").textContent="地圖："+q.map.name+" ・ 推薦 Lv."+
     q.recommendedLevel+" ・ 已完成 "+(SAVE.questClears[q.id]||0)+" 次 ・ 目前裝備數值："+statsLine();
+  var isAccepted=G.acceptedQuestId===questId;
+  var otherAccepted=G.acceptedQuestId&&!isAccepted;
+  var goBtn=$("questGoBtn");
+  goBtn.disabled=isAccepted;
+  goBtn.textContent=isAccepted?"✔ 已接任務 ・ 前往傳送點出發"
+    :otherAccepted?"✔ 改接呢個任務 ACCEPT":"✔ 接任務 ACCEPT";
+  goBtn.style.opacity=isAccepted?.65:"";
+  $("questCancelAcceptedBtn").classList.toggle("hidden",!isAccepted);
   SFX.ja();
 }
 
@@ -1453,7 +1653,10 @@ export function bindLobbyUI(){
   $("interactPrompt").addEventListener("click",function(){tryInteract()});
   $("tInteract").addEventListener("click",function(){tryInteract()});
   $("questGoBtn").addEventListener("click",function(){
-    if(selectedQuestId&&startQuest(selectedQuestId))closePanels();
+    if(selectedQuestId)acceptQuest(selectedQuestId);
+  });
+  $("questCancelAcceptedBtn").addEventListener("click",function(){
+    cancelAcceptedQuest();renderQuestList();
   });
   $("questBackBtn").addEventListener("click",renderQuestList);
   $("questCancelBtn").addEventListener("click",closePanels);
@@ -1473,7 +1676,10 @@ export function bindLobbyUI(){
       $("resetSaveBtn").textContent="⚠ 再㩒一次確認重置（裝備同解鎖全部清除）";
       return;
     }
-    resetSave();bpSelected=null;setupPick=null;bpNotice="";applyEquipment();renderLoadout();SFX.boom(false);
+    resetSave();bpSelected=null;setupPick=null;bpNotice="";
+    if(G.acceptedQuestId&&!questUnlocked(QUEST_BY_ID[G.acceptedQuestId],SAVE.questClears))
+      setAcceptedQuest(null);
+    applyEquipment();renderLoadout();SFX.boom(false);
     spawnDmgNum(P.x,P.y+3,P.z,"存檔已重置","hurt",20);
   });
 }

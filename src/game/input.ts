@@ -4,7 +4,7 @@ import { audioInit, toggleMute } from './audio';
 import { closePanels, tryInteract } from './lobby';
 import { normalAttackDown, normalAttackUp, tryDash, tryHeal, tryJump, tryPaletteIndex, trySkill, trySwitchPalette, useSubpalette } from './player';
 import { renderer } from './scene';
-import { G, enableDragMode, enterLobby, lockPointer, pauseGame, resumeGame, showCamHint, startQuest, toggleSlowMotion, toggleTestMode } from './state';
+import { G, enableDragMode, enterLobby, lockPointer, pauseGame, resumeGame, showCamHint, toggleSlowMotion, toggleTestMode } from './state';
 import { $, clamp } from './util';
 
 /* ================= INPUT ================= */
@@ -146,10 +146,11 @@ export function updateKeyboardCamera(dt){
   bindBtn("tSwitch",function(){trySwitchPalette(1)});
 })();
 $("startBtn").addEventListener("click",enterLobby);
-$("againBtn").addEventListener("click",startQuest);
+/* 結算再出擊跟新流程：返大廳已接同一任務，仍要去傳送點先出發 */
+$("againBtn").addEventListener("click",function(){enterLobby(G.questId)});
 $("endLobbyBtn").addEventListener("click",enterLobby);
 $("resumeBtn").addEventListener("click",resumeGame);
-$("restartBtn1").addEventListener("click",startQuest);
+$("restartBtn1").addEventListener("click",function(){enterLobby(G.questId)});
 $("pauseLobbyBtn").addEventListener("click",enterLobby);
 $("pauseBtn").addEventListener("click",function(){if(G.mode==="playing")pauseGame()});
 $("muteBtn").addEventListener("click",function(){audioInit();toggleMute()});

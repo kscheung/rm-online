@@ -2,7 +2,7 @@
   "dependencies": {
     "three": "^0.186.0"
   },
-  "description": "Maverick Hunter combat prototype — Three.js, PSO2-style instanced quest, anime cel shading",
+  "description": "Mecha Hunter combat prototype — Three.js, instanced quest, anime cel shading",
   "devDependencies": {
     "@types/three": "^0.186.0",
     "typescript": "^5.9.3",
