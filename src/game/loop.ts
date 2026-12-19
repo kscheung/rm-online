@@ -179,12 +179,14 @@ function fadeSegHit(e,ox,oy,oz,dx,dy,dz,pad,hl){
   }
   return false;
 }
-/* 兩盒係咪貼住（同牆相鄰段）：一軸間距 <=.2、另一軸重疊 >1 */
+/* 兩盒係咪貼住（同牆相鄰段）：一軸間距 <=.2、另一軸重疊 >.5
+   （大廳北/南牆盒厚得 .8，重疊門檻 >1 嗰陣段與段永遠唔算
+   相鄰，冇半淡漸變；東/西牆盒厚 1.1 先過到） */
 function boxesAdjacent(a,b){
   var gx=Math.max(b[0]-a[3],a[0]-b[3]),gz=Math.max(b[2]-a[5],a[2]-b[5]);
   var ox=Math.min(a[3],b[3])-Math.max(a[0],b[0]);
   var oz=Math.min(a[5],b[5])-Math.max(a[2],b[2]);
-  return (gx<=.2&&oz>1&&gz<.2)||(gz<=.2&&ox>1&&gx<.2);
+  return (gx<=.2&&oz>.5&&gz<.2)||(gz<=.2&&ox>.5&&gx<.2);
 }
 function applyFade(grp,amt,fadeOpacity){
   /* amt 0=不透明 1=淡出到 FADE_OPACITY。
@@ -244,11 +246,16 @@ export function updateOcclusionFade(dt){
     targets.push(target);
   }
   /* 相鄰段半淡漸變：全淡牆段隔籬貼住嗰段淡到 .45，唔好一塊
-     透明一塊實色咁突兀；只限即時相鄰一段，未擋側牆唔全透明。 */
+     透明一塊實色咁突兀；只限即時相鄰一段，未擋側牆唔全透明。
+     只限牆類（opacity .16）之間：大廳長牆未切段嗰陣，成排
+     走廊/店面/櫃台檢測盒貼住巨牆，全部俾相鄰判定半透明
+     連帶（量度 13 件）；傢俬店面要真擋視線先淡，唔食漸變。 */
   for(var ni=0;ni<list.length;ni++){
     if(targets[ni]>=1||!list[ni].boxes.length)continue;
+    if(list[ni].opacity==null||list[ni].opacity>.16)continue;
     for(var nj=0;nj<list.length&&targets[ni]<.45;nj++){
       if(targets[nj]<1||!list[nj].boxes.length)continue;
+      if(list[nj].opacity==null||list[nj].opacity>.16)continue;
       for(var bi=0;bi<list[ni].boxes.length&&targets[ni]<.45;bi++)
         for(var bj=0;bj<list[nj].boxes.length;bj++)
           if(boxesAdjacent(list[ni].boxes[bi],list[nj].boxes[bj])){

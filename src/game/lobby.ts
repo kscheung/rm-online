@@ -205,6 +205,103 @@ function windowTexture(seed){
         "#3a2a0d","#ffd83d")}));
     m.position.set(x,y,z);if(ry)m.rotation.y=ry;parent.add(m);return m;
   }
+  /* ---------- 切段淡出 helper ----------
+     大廳長牆以前成面一組淡出：貼北牆轉鏡頭，成面 61.4 闊牆
+     一齊透明，仲連帶相鄰半淡判定將貼住牆嘅走廊/店面/櫃台/
+     傳送點全部半透明（量度 13 件），好唔自然。改同關卡一致：
+     牆切 ≤5.1 一段逐段精準淡出，裝飾（窗/海報/招牌/燈帶）
+     跟段切，相鄰段半淡漸變（loop.ts 只限牆類之間）。 */
+  function makeSegs(min,max,n,kind,opacity,boxFn){
+    var segs=[];
+    for(var i=0;i<n;i++){
+      var a=min+(max-min)*i/n,b=min+(max-min)*(i+1)/n;
+      var grp=new THREE.Group();lobbyGroup.add(grp);
+      lobbyFadeables.push({grp:grp,kind:kind,opacity:opacity,
+        boxes:[boxFn(a,b,i,n)]});
+      segs.push({a:a,b:b,c:(a+b)/2,w:b-a,grp:grp});
+    }
+    return segs;
+  }
+  function segAt(segs,p){
+    for(var i=0;i<segs.length;i++)
+      if(p>=segs[i].a&&p<=segs[i].b)return segs[i];
+    return p<segs[0].a?segs[0]:segs[segs.length-1];
+  }
+  /* 長條裝飾逐段切：fn(grp,中心,闊) 每段重疊部分各一件 */
+  function segSpan(segs,a,b,fn){
+    segs.forEach(function(s){
+      var o0=Math.max(a,s.a),o1=Math.min(b,s.b);
+      if(o1-o0>.01)fn(s.grp,(o0+o1)/2,o1-o0);
+    });
+  }
+  /* 貼圖平面（窗/海報/招牌）逐段切，UV 跟返原圖位置唔拉伸。
+     axis: 平面闊度沿邊個世界軸；sign: 平面 local +x 指向
+     axis 正方向(+1)定負方向(-1)；repeatX/Y 烘入 UV。 */
+  function splitPlane(segs,o){
+    var a=o.c-o.w/2,b=o.c+o.w/2;
+    segs.forEach(function(s){
+      var o0=Math.max(a,s.a),o1=Math.min(b,s.b);
+      if(o1-o0<.01)return;
+      var ow=o1-o0,oc=(o0+o1)/2;
+      var geo=new THREE.PlaneGeometry(ow,o.h);
+      var uv=geo.attributes.uv;
+      function uAt(p){return ((o.sign*(p-o.c))/o.w+.5)*(o.repeatX||1)}
+      var uL=uAt(oc-o.sign*ow/2),uR=uAt(oc+o.sign*ow/2);
+      for(var i=0;i<uv.count;i++)
+        uv.setXY(i,uL+uv.getX(i)*(uR-uL),uv.getY(i)*(o.repeatY||1));
+      var m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:o.tex}));
+      if(o.axis==="z")m.position.set(o.fixed,o.y,oc);
+      else m.position.set(oc,o.y,o.fixed);
+      m.rotation.y=o.ry||0;s.grp.add(m);
+    });
+  }
+  /* 大件傢俬/店面分欄淡出：children 按 local x 分去欄組，
+     闊過一欄嘅 box/plane（門楣/櫃台/招牌）切件入欄，
+     唔好成間店一齊透明。bounds 係 local x 欄邊，
+     boxFn(a,b) 回嗰欄世界 AABB 陣列。 */
+  function columnize(g,bounds,kind,boxFn){
+    var cols=bounds.slice(0,-1).map(function(){
+      var c=new THREE.Group();g.add(c);return c;});
+    var kids=g.children.filter(function(c){return cols.indexOf(c)<0});
+    kids.forEach(function(m){
+      var prm=m.geometry&&m.geometry.parameters;
+      var w=prm&&prm.width?prm.width*Math.abs(m.scale.x):0;
+      var isBox=m.geometry&&m.geometry.type==="BoxGeometry";
+      var isPlane=m.geometry&&m.geometry.type==="PlaneGeometry";
+      var colW=bounds[1]-bounds[0];
+      if((isBox||isPlane)&&w>colW*1.15&&Math.abs(m.rotation.y)<.01){
+        var cx=m.position.x,a=cx-w/2,b=cx+w/2;
+        cols.forEach(function(col,i){
+          var o0=Math.max(a,bounds[i]),o1=Math.min(b,bounds[i+1]);
+          if(o1-o0<.01)return;
+          var piece=m.clone();
+          piece.position.x=(o0+o1)/2;
+          var geo;
+          if(isBox)geo=new THREE.BoxGeometry(o1-o0,prm.height,prm.depth);
+          else{
+            geo=new THREE.PlaneGeometry(o1-o0,prm.height);
+            var uv=geo.attributes.uv;
+            for(var j=0;j<uv.count;j++)
+              uv.setX(j,(o0-a)/w+uv.getX(j)*(o1-o0)/w);
+          }
+          piece.geometry=geo;
+          piece.children.forEach(function(ch){
+            if(ch.geometry===m.geometry)ch.geometry=geo;});
+          col.add(piece);
+        });
+        g.remove(m);
+      }else{
+        var ci=0;
+        for(var i=0;i<cols.length;i++)
+          if(m.position.x>=bounds[i])ci=i;
+        cols[ci].add(m);
+      }
+    });
+    cols.forEach(function(c,i){
+      lobbyFadeables.push({grp:c,kind:kind,
+        boxes:boxFn(bounds[i],bounds[i+1])});
+    });
+  }
   /* ---------- 地面：長型大堂 60.6×24.6，中央大道西->東直通 ---------- */
   var floorTex=makeTex(512,512,function(g){
     g.fillStyle="#41679c";g.fillRect(0,0,512,512);
@@ -247,39 +344,44 @@ function windowTexture(seed){
     r.rotation.x=-Math.PI/2;r.position.set(f.x,.05,f.z);r.renderOrder=11;
     lobbyGroup.add(r);
   });
-  /* ---------- 高牆（13.2 樓底）：北/南長牆 + 上層大窗帶 ---------- */
+  /* ---------- 高牆（13.2 樓底）：北/南長牆 + 上層大窗帶 ----------
+     切 12 段（每段 5.05）逐段淡出，裝飾跟段切。 */
   [-1,1].forEach(function(side){
-    var wallGrp=new THREE.Group();lobbyGroup.add(wallGrp);
-    lobbyFadeables.push({grp:wallGrp,kind:"wall",opacity:.16,boxes:[
-      side<0?LOBBY_WALL_BOXES[0]:LOBBY_WALL_BOXES[1]]});
+    var segs=makeSegs(-30.3,30.3,12,"wall",.16,function(a,b,i,n){
+      return [i===0?-30.7:a,0,side<0?-12.7:11.9,
+              i===n-1?30.7:b,13.2,side<0?-11.9:12.7];});
     var z=side*12.3,iz=side*11.86;
-    flat(wallGrp,box(60.6,13.2,.8),NAVY,0,6.6,z,{receive:true});
-    for(var px=-26.6;px<=26.6;px+=7.6)
-      flat(wallGrp,box(6.9,5.6,.14),PANEL,px,3.1,iz,{receive:true});
-    flat(wallGrp,box(60.6,.5,.95),YELL,0,.25,z);
-    flat(wallGrp,box(60.6,.6,1.05),DEEP,0,12.9,z);
-    glow(wallGrp,box(60.6,.16,.2),CYAN,0,12.45,side*11.82,.9);
-    glow(wallGrp,box(60.6,.13,.16),CYAN,0,5.62,side*11.82,.75);
+    segs.forEach(function(s){
+      flat(s.grp,box(s.w,13.2,.8),NAVY,s.c,6.6,z,{receive:true});});
+    for(var px=-26.6;px<=26.6;px+=7.6)(function(px){
+      segSpan(segs,px-3.45,px+3.45,function(g,c,w){
+        flat(g,box(w,5.6,.14),PANEL,c,3.1,iz,{receive:true});});
+    })(px);
+    segSpan(segs,-30.3,30.3,function(g,c,w){
+      flat(g,box(w,.5,.95),YELL,c,.25,z);
+      flat(g,box(w,.6,1.05),DEEP,c,12.9,z);
+      glow(g,box(w,.16,.2),CYAN,c,12.45,side*11.82,.9);
+      glow(g,box(w,.13,.16),CYAN,c,5.62,side*11.82,.75);
+    });
     for(var vx=-30.4;vx<=30.4;vx+=7.6)
-      glow(wallGrp,box(.15,5.6,.15),CYAN,vx,3.1,side*11.8,.7);
-    /* 上層大窗帶：連續城市窗景 + 窗框柱 */
+      glow(segAt(segs,vx).grp,box(.15,5.6,.15),CYAN,vx,3.1,side*11.8,.7);
+    /* 上層大窗帶：連續城市窗景 + 窗框柱（逐段切，UV 連續） */
     var winTex=windowTexture(side<0?4321:9876);
-    winTex.wrapS=THREE.RepeatWrapping;winTex.repeat.set(5,1);
-    var win=new THREE.Mesh(new THREE.PlaneGeometry(57,3.4),
-      new THREE.MeshBasicMaterial({map:winTex}));
-    win.position.set(0,9.85,side*11.84);
-    win.rotation.y=side<0?0:Math.PI;wallGrp.add(win);
-    flat(wallGrp,box(57.4,.22,.2),DEEP,0,11.66,side*11.82);
-    flat(wallGrp,box(57.4,.22,.2),DEEP,0,8.04,side*11.82);
+    winTex.wrapS=THREE.RepeatWrapping;
+    splitPlane(segs,{tex:winTex,w:57,h:3.4,c:0,y:9.85,fixed:side*11.84,
+      axis:"x",sign:side<0?1:-1,ry:side<0?0:Math.PI,repeatX:5});
+    segSpan(segs,-28.7,28.7,function(g,c,w){
+      flat(g,box(w,.22,.2),DEEP,c,11.66,side*11.82);
+      flat(g,box(w,.22,.2),DEEP,c,8.04,side*11.82);
+    });
     for(var mx=-28.5;mx<=28.5;mx+=4.75)
-      flat(wallGrp,box(.16,3.4,.16),DEEP,mx,9.85,side*11.8);
+      flat(segAt(segs,mx).grp,box(.16,3.4,.16),DEEP,mx,9.85,side*11.8);
     /* 海報「全力出擊」（原創圖示）：
        北牆放中段北側長椅（x=-5,z=-6.3）後面嘅牆，正對長椅上方；
        垂直燈帶喺 x=-7.6 / 0，背板闊 2.3（x=-6.15…-3.85），唔疊燈帶。
        南牆維持 x=-3.8 牆格正中（燈帶 -7.6 / 0，兩邊留白對稱） */
     var px2=side<0?-5:-3.8;
-    var poster=new THREE.Mesh(new THREE.PlaneGeometry(2.1,2.9),
-      new THREE.MeshBasicMaterial({map:makeTex(256,352,function(g){
+    var posterTex=makeTex(256,352,function(g){
         g.fillStyle="#3a2a0d";g.fillRect(0,0,256,352);
         g.strokeStyle="#0a0a12";g.lineWidth=8;g.strokeRect(4,4,248,344);
         g.fillStyle="#ffd83d";
@@ -288,21 +390,22 @@ function windowTexture(seed){
         g.fillStyle="#ffffff";g.textAlign="center";
         g.font="900 40px 'Noto Sans TC',sans-serif";
         g.fillText("全力出擊",128,326);
-      })}));
-    flat(wallGrp,box(2.3,3.1,.06),DEEP,px2,3.35,side*11.755);
-    poster.position.set(px2,3.35,side*11.705);
-    poster.rotation.y=side<0?0:Math.PI;wallGrp.add(poster);
+      });
+    segSpan(segs,px2-1.15,px2+1.15,function(g,c,w){
+      flat(g,box(w,3.1,.06),DEEP,c,3.35,side*11.755);});
+    splitPlane(segs,{tex:posterTex,w:2.1,h:2.9,c:px2,y:3.35,
+      fixed:side*11.705,axis:"x",sign:side<0?1:-1,ry:side<0?0:Math.PI});
   });
-  var westWall=new THREE.Group();lobbyGroup.add(westWall);
-  lobbyFadeables.push({grp:westWall,kind:"wall",opacity:.16,
-    boxes:[LOBBY_WALL_BOXES[2]]});
-  /* ---------- 西端牆：徽章大屏 + 兩側窗 ---------- */
-  flat(westWall,box(.8,13.2,24.6),NAVY,-30,6.6,0,{receive:true});
-  flat(westWall,box(.95,.5,24.6),YELL,-30,.25,0);
-  flat(westWall,box(1.05,.6,24.6),DEEP,-30,12.9,0);
-  glow(westWall,box(.2,.16,24.6),CYAN,-29.52,12.45,0,.9);
-  var emblem=new THREE.Mesh(new THREE.PlaneGeometry(12.5,3.9),
-    new THREE.MeshBasicMaterial({map:makeTex(768,240,function(g){
+  /* ---------- 西端牆：徽章大屏 + 兩側窗（切 5 段逐段淡出） ---------- */
+  var westSegs=makeSegs(-12.3,12.3,5,"wall",.16,function(a,b,i,n){
+    return [-30.7,0,i===0?-12.7:a,-29.6,13.2,i===n-1?12.7:b];});
+  westSegs.forEach(function(s){
+    flat(s.grp,box(.8,13.2,s.w),NAVY,-30,6.6,s.c,{receive:true});
+    flat(s.grp,box(.95,.5,s.w),YELL,-30,.25,s.c);
+    flat(s.grp,box(1.05,.6,s.w),DEEP,-30,12.9,s.c);
+    glow(s.grp,box(.2,.16,s.w),CYAN,-29.52,12.45,s.c,.9);
+  });
+  var emblemTex=makeTex(768,240,function(g){
       g.fillStyle="#0a1f44";g.fillRect(0,0,768,240);
       g.strokeStyle="#19c8ff";g.lineWidth=6;g.strokeRect(8,8,752,224);
       g.save();g.translate(128,120);
@@ -322,67 +425,92 @@ function windowTexture(seed){
       g.font="900 46px sans-serif";g.fillStyle="#ffd83d";
       g.fillText("HUNTER HQ",232,182);
       g.fillStyle="#19c8ff";g.fillRect(232,196,430,8);
-    })}));
-  emblem.position.set(-29.52,9.1,0);emblem.rotation.y=Math.PI/2;
-  westWall.add(emblem);
+    });
+  /* ry=π/2：平面 local +x 指向世界 -z（sign=-1） */
+  splitPlane(westSegs,{tex:emblemTex,w:12.5,h:3.9,c:0,y:9.1,fixed:-29.52,
+    axis:"z",sign:-1,ry:Math.PI/2});
   [-9.4,9.4].forEach(function(z,i){
-    var win=new THREE.Mesh(new THREE.PlaneGeometry(4.4,3.4),
-      new THREE.MeshBasicMaterial({map:windowTexture(1234+i*777)}));
-    win.position.set(-29.52,9.85,z);win.rotation.y=Math.PI/2;westWall.add(win);
-    flat(westWall,box(.2,.22,4.7),DEEP,-29.52,11.66,z);
-    flat(westWall,box(.2,.22,4.7),DEEP,-29.52,8.04,z);
-  });
-  sign(westWall,["任務區","QUEST AREA"],6.4,-29.5,5.9,0,Math.PI/2);
-  var eastWall=new THREE.Group();lobbyGroup.add(eastWall);
-  lobbyFadeables.push({grp:eastWall,kind:"wall",opacity:.16,
-    boxes:[LOBBY_WALL_BOXES[3]]});
-  /* ---------- 東端牆：全幅大窗望城市（大道終點景） ---------- */
-  flat(eastWall,box(.8,13.2,24.6),NAVY,30,6.6,0,{receive:true});
-  flat(eastWall,box(.95,.5,24.6),YELL,30,.25,0);
-  flat(eastWall,box(1.05,.6,24.6),DEEP,30,12.9,0);
-  glow(eastWall,box(.2,.16,24.6),CYAN,29.52,12.45,0,.9);
-  var eastTex=windowTexture(2468);
-  eastTex.wrapS=THREE.RepeatWrapping;eastTex.repeat.set(2.4,1.6);
-  var eastWin=new THREE.Mesh(new THREE.PlaneGeometry(17.5,8.8),
-    new THREE.MeshBasicMaterial({map:eastTex}));
-  eastWin.position.set(29.52,6.5,0);eastWin.rotation.y=-Math.PI/2;
-  eastWall.add(eastWin);
-  flat(eastWall,box(.22,.3,18.1),DEEP,29.5,11.05,0);
-  flat(eastWall,box(.22,.3,18.1),DEEP,29.5,1.95,0);
-  [-8.75,-4.4,0,4.4,8.75].forEach(function(z){
-    flat(eastWall,box(.18,8.8,.18),DEEP,29.5,6.5,z);});
-  flat(eastWall,box(.18,.18,17.5),DEEP,29.5,6.5,0);
-  sign(eastWall,["商店街","SHOPPING STREET"],7.2,29.48,12.0,0,-Math.PI/2);
-  /* ---------- 上層走廊（視覺層次，貼牆懸浮唔落柱、唔可行走） ---------- */
-  [-1,1].forEach(function(side){
-    [-22.5,-7.5,7.5,22.5].forEach(function(cx){
-      var g=new THREE.Group();lobbyGroup.add(g);
-      /* 板嵌入牆身（背面 12.02 入牆，唔同牆面 11.9 共面 z-fight），
-         段寬 14.96 留縫唔端面相貼，板底唔收陰影免影紋閃爍 */
-      flat(g,box(14.96,.35,2.66),PANEL,cx,6.25,side*10.69); /* 前面 9.36，避開店面門楣前面 9.40 共面 */
-      flat(g,box(14.96,.09,2.44),0x24497a,cx,6.035,side*10.66);
-      flat(g,box(14.96,.5,.22),DEEP,cx,6.05,side*9.42);
-      glow(g,box(14.96,.12,.1),CYAN,cx,5.73,side*9.42,.85);
-      var glass=new THREE.Mesh(new THREE.BoxGeometry(14.96,.95,.06),
-        new THREE.MeshBasicMaterial({color:0x8fe8ff,transparent:true,
-          opacity:.2,depthWrite:false}));
-      glass.position.set(cx,6.95,side*9.5);glass.renderOrder=10;g.add(glass);
-      flat(g,box(14.96,.14,.24),DEEP,cx,7.48,side*9.5);
-      glow(g,box(14.96,.08,.1),CYAN,cx,7.6,side*9.5,.8);
-      lobbyFadeables.push({grp:g,kind:"gallery",boxes:[side<0
-        ?[cx-7.5,5.7,-12.3,cx+7.5,7.75,-9.3]
-        :[cx-7.5,5.7,9.3,cx+7.5,7.75,12.3]]});
+    splitPlane(westSegs,{tex:windowTexture(1234+i*777),w:4.4,h:3.4,c:z,
+      y:9.85,fixed:-29.52,axis:"z",sign:-1,ry:Math.PI/2});
+    segSpan(westSegs,z-2.35,z+2.35,function(g,c,w){
+      flat(g,box(.2,.22,w),DEEP,-29.52,11.66,c);
+      flat(g,box(.2,.22,w),DEEP,-29.52,8.04,c);
     });
   });
-  /* ---------- 天花樑 + 天窗光帶（開放式高樓底） ---------- */
-  for(var bx=-28;bx<=28;bx+=8)
-    flat(lobbyGroup,box(.55,.65,24.6),DEEP,bx,12.55,0);
+  splitPlane(westSegs,{tex:signTexture(["任務區","QUEST AREA"],"#0d2352","#ffffff"),
+    w:6.4,h:6.4*160/512,c:0,y:5.9,fixed:-29.5,axis:"z",sign:-1,ry:Math.PI/2});
+  /* ---------- 東端牆：全幅大窗望城市（切 5 段逐段淡出） ---------- */
+  var eastSegs=makeSegs(-12.3,12.3,5,"wall",.16,function(a,b,i,n){
+    return [29.6,0,i===0?-12.7:a,30.7,13.2,i===n-1?12.7:b];});
+  eastSegs.forEach(function(s){
+    flat(s.grp,box(.8,13.2,s.w),NAVY,30,6.6,s.c,{receive:true});
+    flat(s.grp,box(.95,.5,s.w),YELL,30,.25,s.c);
+    flat(s.grp,box(1.05,.6,s.w),DEEP,30,12.9,s.c);
+    glow(s.grp,box(.2,.16,s.w),CYAN,29.52,12.45,s.c,.9);
+  });
+  var eastTex=windowTexture(2468);
+  eastTex.wrapS=THREE.RepeatWrapping;eastTex.wrapT=THREE.RepeatWrapping;
+  /* ry=-π/2：平面 local +x 指向世界 +z（sign=1） */
+  splitPlane(eastSegs,{tex:eastTex,w:17.5,h:8.8,c:0,y:6.5,fixed:29.52,
+    axis:"z",sign:1,ry:-Math.PI/2,repeatX:2.4,repeatY:1.6});
+  segSpan(eastSegs,-9.05,9.05,function(g,c,w){
+    flat(g,box(.22,.3,w),DEEP,29.5,11.05,c);
+    flat(g,box(.22,.3,w),DEEP,29.5,1.95,c);
+  });
+  [-8.75,-4.4,0,4.4,8.75].forEach(function(z){
+    flat(segAt(eastSegs,z).grp,box(.18,8.8,.18),DEEP,29.5,6.5,z);});
+  segSpan(eastSegs,-8.75,8.75,function(g,c,w){
+    flat(g,box(.18,.18,w),DEEP,29.5,6.5,c);});
+  splitPlane(eastSegs,{tex:signTexture(["商店街","SHOPPING STREET"],"#0d2352","#ffffff"),
+    w:7.2,h:7.2*160/512,c:0,y:12.0,fixed:29.48,axis:"z",sign:1,ry:-Math.PI/2});
+  /* ---------- 上層走廊（視覺層次，貼牆懸浮唔落柱、唔可行走） ----------
+     每段 14.96 再切 3 小段（每段 ~4.99）逐段淡出，唔好成段走廊
+     一齊透明。板嵌入牆身（背面 12.02 入牆，唔同牆面 11.9 共面
+     z-fight），段與段留縫唔端面相貼，板底唔收陰影免影紋閃爍 */
+  [-1,1].forEach(function(side){
+    [-22.5,-7.5,7.5,22.5].forEach(function(cx){
+      for(var gi=0;gi<3;gi++){
+        var g=new THREE.Group();lobbyGroup.add(g);
+        var scx=cx-14.96/3+gi*14.96/3,sw=14.96/3-.04;
+        flat(g,box(sw,.35,2.66),PANEL,scx,6.25,side*10.69); /* 前面 9.36，避開店面門楣前面 9.40 共面 */
+        flat(g,box(sw,.09,2.44),0x24497a,scx,6.035,side*10.66);
+        flat(g,box(sw,.5,.22),DEEP,scx,6.05,side*9.42);
+        glow(g,box(sw,.12,.1),CYAN,scx,5.73,side*9.42,.85);
+        var glass=new THREE.Mesh(new THREE.BoxGeometry(sw,.95,.06),
+          new THREE.MeshBasicMaterial({color:0x8fe8ff,transparent:true,
+            opacity:.2,depthWrite:false}));
+        glass.position.set(scx,6.95,side*9.5);glass.renderOrder=10;g.add(glass);
+        flat(g,box(sw,.14,.24),DEEP,scx,7.48,side*9.5);
+        glow(g,box(sw,.08,.1),CYAN,scx,7.6,side*9.5,.8);
+        lobbyFadeables.push({grp:g,kind:"gallery",boxes:[side<0
+          ?[scx-sw/2,5.7,-12.3,scx+sw/2,7.75,-9.3]
+          :[scx-sw/2,5.7,9.3,scx+sw/2,7.75,12.3]]});
+      }
+    });
+  });
+  /* ---------- 天花樑 + 天窗光帶（開放式高樓底） ----------
+     直向畫面鏡頭最高去到 y~13.5，視線會俾樑/光帶截住，
+     以前冇入淡出清單會剩實色橫條；切段入清單逐段淡。 */
+  for(var bx=-28;bx<=28;bx+=8)(function(bx){
+    var bsegs=makeSegs(-12.3,12.3,5,"beam",.16,function(a,b){
+      return [bx-.3,12.2,a,bx+.3,12.9,b];});
+    bsegs.forEach(function(s){
+      flat(s.grp,box(.55,.65,s.w),DEEP,bx,12.55,s.c);});
+  })(bx);
   [-6,0,6].forEach(function(z){
-    var sky=glow(lobbyGroup,box(58,.12,3.2),0xbfe9ff,0,12.85,z,.32);
-    sky.material.blending=THREE.NormalBlending;sky.renderOrder=1;
+    var ssegs=makeSegs(-29,29,12,"beam",.16,function(a,b){
+      return [a,12.7,z-1.6,b,13.0,z+1.6];});
+    ssegs.forEach(function(s){
+      var sky=glow(s.grp,box(s.w,.12,3.2),0xbfe9ff,s.c,12.85,z,.32);
+      sky.material.blending=THREE.NormalBlending;sky.renderOrder=1;
+    });
   });
   [-4.2,4.2].forEach(function(z){
-    glow(lobbyGroup,box(58,.12,.3),CYAN,0,12.2,z,.75);});
+    var gsegs=makeSegs(-29,29,12,"beam",.16,function(a,b){
+      return [a,12.05,z-.15,b,12.35,z+.15];});
+    gsegs.forEach(function(s){
+      glow(s.grp,box(s.w,.12,.3),CYAN,s.c,12.2,z,.75);});
+  });
   /* ---------- 吊掛橫幅 + 區段吊屏（唔落柱） ---------- */
   var bannerCols=[0xffd83d,0x19c8ff,0xff8a3d,0xb07dff,0xff6b9d];
   [-8,0,8,16,24].forEach(function(bx2,bi){
@@ -454,9 +582,14 @@ function windowTexture(seed){
     glow(counter,sph(.17,12,9),YELL,s*3.05,1.78,.3,.95);
   });
   sign(counter,["任務櫃台","QUEST COUNTER"],5.6,0,4.85,.55);
-  lobbyFadeables.push({grp:counter,kind:"station",boxes:[
-    [-25.0,0,-11.9,-14.2,1.65,-8.5],[-23.2,1.7,-11.4,-16.0,4.05,-9.3],
-    [-22.5,4.0,-10.6,-16.7,5.75,-8.9]]});
+  /* 櫃台連翼闊 10.8，分 3 欄逐欄淡出 */
+  columnize(counter,[-5.4,-1.8,1.8,5.4],"station",function(a,b){
+    return [[-25.0,0,-11.9,-14.2,1.65,-8.5],
+            [-23.2,1.7,-11.4,-16.0,4.05,-9.3],
+            [-22.5,4.0,-10.6,-16.7,5.75,-8.9]]
+      .map(function(t){return [Math.max(t[0],-19.6+a),t[1],t[2],
+                                Math.min(t[3],-19.6+b),t[4],t[5]]})
+      .filter(function(t){return t[3]>t[0]});});
   collide(-24.95,-11.9,-14.25,-8.65,1.6);
   /* ---------- 換裝終端（西端南側）+ 裝甲展示櫃 ---------- */
   var term=new THREE.Group();term.position.set(-23,0,10.15);
@@ -495,9 +628,14 @@ function windowTexture(seed){
     new THREE.MeshBasicMaterial({color:0xbfefff,transparent:true,opacity:.16,depthWrite:false}));
   caseGlass.position.y=1.75;caseGlass.renderOrder=10;caseGrp.add(caseGlass);
   flat(caseGrp,box(1.75,.16,1.15),DEEP,0,3.05,0);
-  lobbyFadeables.push({grp:term,kind:"station",boxes:[
-    [-25.1,0,8.9,-20.9,1.35,11.9],[-24.8,1.5,9.6,-21.2,4.0,11.9],
-    [-25,3.9,9.3,-21,5.5,11.2]]});
+  /* 終端轉向南（local +x 約指向世界 -x），分 2 欄 */
+  columnize(term,[-2.2,0,2.2],"station",function(a,b){
+    return [[-25.1,0,8.9,-20.9,1.35,11.9],
+            [-24.8,1.5,9.6,-21.2,4.0,11.9],
+            [-25,3.9,9.3,-21,5.5,11.2]]
+      .map(function(t){return [Math.max(t[0],-23-b),t[1],t[2],
+                                Math.min(t[3],-23-a),t[4],t[5]]})
+      .filter(function(t){return t[3]>t[0]});});
   lobbyFadeables.push({grp:caseGrp,kind:"info",boxes:[
     [-19.2,0,9.7,-17.2,3.2,11.6]]});
   collide(-25.0,9.05,-21.0,11.9,1.35);
@@ -539,9 +677,13 @@ function windowTexture(seed){
     new THREE.MeshBasicMaterial({color:0xbfefff,transparent:true,opacity:.16,depthWrite:false}));
   caseGlass2.position.y=1.75;caseGlass2.renderOrder=10;case2.add(caseGlass2);
   flat(case2,box(1.75,.16,1.15),DEEP,0,3.05,0);
-  lobbyFadeables.push({grp:infoGrp,kind:"info",boxes:[
-    [-29.2,0,-11.9,-25.4,1.35,-9.4],[-29.0,1.5,-11.9,-25.6,4.0,-9.9],
-    [-29.1,3.9,-11.2,-25.5,5.5,-9.6]]});
+  columnize(infoGrp,[-2.2,0,2.2],"info",function(a,b){
+    return [[-29.2,0,-11.9,-25.4,1.35,-9.4],
+            [-29.0,1.5,-11.9,-25.6,4.0,-9.9],
+            [-29.1,3.9,-11.2,-25.5,5.5,-9.6]]
+      .map(function(t){return [Math.max(t[0],-27.3+a),t[1],t[2],
+                                Math.min(t[3],-27.3+b),t[4],t[5]]})
+      .filter(function(t){return t[3]>t[0]});});
   lobbyFadeables.push({grp:case2,kind:"info",boxes:[
     [-8.8,0,-11.6,-7.0,3.2,-9.7]]});
   collide(-29.15,-11.9,-25.45,-9.45,1.35);
@@ -638,8 +780,10 @@ function windowTexture(seed){
     var zFront=north?gz+1.35:gz-1.35,zWall=north?-11.9:11.9;
     collide(gx-3.55,Math.min(zFront,zWall),gx+3.55,Math.max(zFront,zWall),1.45);
     collide(gx-3.55,north?-11.9:10.2,gx+3.55,north?-10.2:11.9,3.7);
-    lobbyFadeables.push({grp:g,kind:"facility",boxes:[
-      [gx-3.65,0,Math.min(zFront,zWall),gx+3.65,6.4,Math.max(zFront,zWall)]]});
+    /* 店面闊 7.3，分 3 欄逐欄淡出（南側店 local +x 指向世界 -x） */
+    columnize(g,[-3.65,-1.22,1.22,3.65],"facility",function(a,b){
+      return [[north?gx+a:gx-b,0,Math.min(zFront,zWall),
+               north?gx+b:gx-a,6.4,Math.max(zFront,zWall)]];});
     return g;
   }
   /* 預留店位：同街店面門框 + 捲閘 + 招牌，唔填滿 */
@@ -667,8 +811,9 @@ function windowTexture(seed){
     var north=gz<0;
     var zFront=north?gz+1.75:gz-1.75,zWall=north?-11.9:11.9;
     collide(gx-3.55,Math.min(zFront,zWall),gx+3.55,Math.max(zFront,zWall),3.9);
-    lobbyFadeables.push({grp:g,kind:"facility",boxes:[
-      [gx-3.65,0,Math.min(zFront,zWall),gx+3.65,6.4,Math.max(zFront,zWall)]]});
+    columnize(g,[-3.65,-1.22,1.22,3.65],"facility",function(a,b){
+      return [[north?gx+a:gx-b,0,Math.min(zFront,zWall),
+               north?gx+b:gx-a,6.4,Math.max(zFront,zWall)]];});
     return g;
   }
   function facilityById(id){
