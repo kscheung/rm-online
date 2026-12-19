@@ -10,7 +10,7 @@ import { clearFx, showBanner, spawnBeam, spawnParticles } from './fx';
 import { initGlbHunter, setGlbWeaponVisibility } from './glbHunter';
 import { resetHudDisp, updateHUD } from './hud';
 import { clearPickups, resetTeleportFx, setLobbyVisible } from './lobby';
-import { SAVE, currentWeaponItem, derivedStats, equippedItem, persistSave } from './save';
+import { SAVE, awardQuestCredits, currentWeaponItem, derivedStats, equippedItem, persistSave } from './save';
 import { OUTLINE_MAT, renderer, scene, setThemeTint } from './scene';
 import { $, clamp, fmtTime, rand } from './util';
 
@@ -177,7 +177,7 @@ export function enterLobby(acceptedQuestId){
   hero.grp.visible=true;hero.grp.rotation.set(0,P.ry,0);
   hero.grp.position.set(P.x,0,P.z);
   applyEquipment(true);
-  ["titleScr","endScr","pauseScr","questScr","loadoutScr"].forEach(function(id){
+  ["titleScr","endScr","pauseScr","questScr","loadoutScr","shopScr"].forEach(function(id){
     $(id).classList.add("hidden")});
   $("hud").classList.remove("hidden");
   $("bossbar").classList.add("hidden");
@@ -216,7 +216,7 @@ export function resetToTitle(){
   document.body.classList.remove("playing","lobby","test-mode");
   if(document.pointerLockElement)document.exitPointerLock();
   $("titleScr").classList.remove("hidden");
-  ["hud","endScr","pauseScr","questScr","loadoutScr","bossbar",
+  ["hud","endScr","pauseScr","questScr","loadoutScr","shopScr","bossbar",
    "objective","seedLabel","minimap","fullMapScr","acceptedQuest","interactPrompt",
    "tInteract","camHint","lockmark"].forEach(function(id){
     $(id).classList.add("hidden")});
@@ -251,7 +251,7 @@ export function startQuest(questId,seed){
   audioInit();setLobbyVisible(false);G.area="quest";G.uiOpen=null;
   G.acceptedQuestId=null;G.teleporting=false;updateAcceptedQuestUI();
   setThemeTint(currentQuest().map.theme);
-  G.drops=[];SAVE.quests++;persistSave();
+  G.drops=[];G.creditsAwarded=false;SAVE.quests++;persistSave();
   /* 模組區塊地圖：種子決定中段組合（唔傳 seed 就隨機抽一個，
      顯示喺 HUD 細字同結算，同一任務每次組合少少唔同） */
   G.seed=(typeof seed==="number"?seed:Math.floor(Math.random()*900000)+100000)>>>0;
@@ -264,7 +264,7 @@ export function startQuest(questId,seed){
   /* Boss 血條名/弱點提示跟任務定義，唔寫死第一隻 */
   $("bossName").textContent=currentQuest().boss.barName||currentQuest().boss.name;
   $("bossWeak").textContent=currentQuest().boss.barWeak||"";
-  ["titleScr","endScr","pauseScr","questScr","loadoutScr"].forEach(function(id){
+  ["titleScr","endScr","pauseScr","questScr","loadoutScr","shopScr"].forEach(function(id){
     $(id).classList.add("hidden")});
   $("hud").classList.remove("hidden");
   $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E / ←→</b> 轉鏡頭<br>"+
@@ -365,6 +365,18 @@ export function endGame(victory){
     SAVE.questClears[quest.id]=(SAVE.questClears[quest.id]||0)+1;
     persistSave();
   }
+  /* 信用點結算：擊殺 + Boss + 評級（失敗只有擊殺半額）。
+     creditsAwarded 防止 endGame 重入重複發錢。 */
+  var award=G.creditsAwarded?G.lastAward
+    :awardQuestCredits({kills:G.kills,victory:victory,rank:rank});
+  G.creditsAwarded=true;G.lastAward=award;
+  $("stCredits").textContent="+"+award.total;
+  $("creditsBreakdown").textContent="💰 信用點 +"+award.total+
+    "（擊殺 "+award.nonBossKills+" 隻 +"+award.killCredits+
+    (award.bossCredits?" ・ Boss +"+award.bossCredits:"")+
+    (award.rankCredits?" ・ 評級 "+rank+" +"+award.rankCredits:"")+
+    (victory?"":" ・ 失敗擊殺半額")+
+    "）・ 餘額 "+award.credits+"，去商店街補品商店補給";
   var agg={};G.drops.forEach(function(d){
     if(!agg[d.name])agg[d.name]={d:d,n:0};agg[d.name].n++});
   $("dropList").innerHTML=G.drops.length

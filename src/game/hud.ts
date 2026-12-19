@@ -28,6 +28,7 @@ export function updateHUD(force){
     hudTextCache.hpLow=low;
     $("hpfill").className="fill"+(low?" low":"");
   }
+  setText("creditsNum",String(SAVE.credits||0));
   setText("hpnum",Math.ceil(P.hp)+"/"+P.maxHp);
   setText("wenum",G.testMode?"∞/"+P.maxWe:Math.floor(P.we)+"/"+P.maxWe);
   if(hudTextCache.tanks!==P.tanks){

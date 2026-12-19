@@ -9,7 +9,8 @@
    路中間唔放植栽，全息台放中央南側。任務區北排（面向櫃台計）：
    左邊總部資訊 counter（x=-27.3）、中間任務櫃台（x=-19.6，正對玩家）、
    右邊傳送點（x=-11.6,z=-9.6）。任務流程：櫃台接任務 →
-   右邊傳送點（未接任務熄機無特效，接好特效半秒 fade in）出發先開始；商店/工房/預留店位係「籌備中」預留位：有店面招牌、
+   右邊傳送點（未接任務熄機無特效，接好特效半秒 fade in）出發先開始；補品商店已開業（信用點買賣補品，
+   商品清單由 equipment.ts 有 buyPrice 嘅補品生成），其餘商店/工房/預留店位係「籌備中」預留位：有店面招牌、
    行近有提示，未實作系統唔開假介面。行近互動點出提示（E 鍵 /
    點提示掣 / 手機互動掣）。方向約定同戰鬥一致：
    forward = (sin ry, cos ry)，玩家喺西端傳送台出生面向東（大道），
@@ -19,14 +20,15 @@ import { SFX } from './audio';
 import { showBanner, spawnBeam, spawnDmgNum, spawnParticles } from './fx';
 import { applyHunterGear, buildHunter } from './characters';
 import { buildGlbPreview } from './glbHunter';
-import { BACKPACK_CAPACITY, EQUIPMENT_BY_ID, EQUIPMENT_CATALOG, SLOT_NAMES, SLOT_ORDER, equipmentInSlot } from './equipment';
+import { BACKPACK_CAPACITY, EQUIPMENT_BY_ID, EQUIPMENT_CATALOG, SLOT_NAMES, SLOT_ORDER, equipmentInSlot, equipmentSellPrice } from './equipment';
 import { SKILL_BY_ID, SKILL_CATALOG, WEAPON_TYPES } from './skills';
 import { QUESTS, QUEST_BY_ID, questLockText, questUnlocked } from './quests';
 import { SAVE, SUBPALETTE_KEYS, backpackFull, backpackOver, backpackUsed,
-  consumableCount, derivedStats, equipInstance, equippedInstance,
+  buyConsumable, consumableCount, derivedStats, equipInstance, equipmentSellList, equippedInstance,
   equippedItem, findInstance, itemOwnedCount, paletteWeaponItem, resetSave,
-  saveAvailable, setActivePalette, setPaletteSkill, setPaletteWeapon,
-  setSubpalette, skillUnlocked, sortBackpack, unequipSlot } from './save';
+  saveAvailable, sellConsumable, sellEquipment, sellPriceOf, setActivePalette, setPaletteSkill,
+  setPaletteWeapon, setSubpalette, shopCatalog, skillUnlocked, sortBackpack,
+  unequipSlot } from './save';
 import { arenaGroup } from './arena';
 import { OUTLINE_MAT, box, cyl, glowMat, gradientMap, part, scene, sph } from './scene';
 import { G, P, acceptedQuest, applyEquipment, setAcceptedQuest, startQuest, updateAcceptedQuestUI } from './state';
@@ -55,7 +57,7 @@ export var FACILITIES=[
    enabled:false,status:"籌備中",action:"強化裝備",x:12.15,z:7.7,
    theme:0xb07dff,sign:["強化工房","ENHANCE FORGE"]},
   {id:"item-shop",name:"補品道具商店",label:"補品道具商店",type:"shop-item",
-   enabled:false,status:"籌備中",action:"買賣補品",x:15.8,z:-7.7,
+   enabled:true,action:"買賣補品",x:15.8,z:-7.7,
    theme:0xff6b9d,sign:["補品商店","ITEM SHOP"]},
   {id:"reserved-skill",name:"預留區・技能",label:"預留區・技能",type:"reserved",
    enabled:false,status:"籌備中",action:"技能設施",x:23.1,z:-7.7,
@@ -726,10 +728,12 @@ function windowTexture(seed){
     canopy.rotation.x=.3;
     glow(g,box(6.2,.13,.13),f.theme,0,3.68,1.12,.9);
     sign(g,f.sign,5.2,0,4.95,.35);
-    /* 籌備中企牌（櫃台面） */
-    comingSoonSign(g,1.85,1.8,2.0,1.0,-.16);
-    [-.6,.6].forEach(function(dx){
-      flat(g,box(.08,.55,.08),DEEP,1.8+dx,1.62,.95);});
+    /* 籌備中企牌（櫃台面）：已開業嘅店唔放 */
+    if(!f.enabled){
+      comingSoonSign(g,1.85,1.8,2.0,1.0,-.16);
+      [-.6,.6].forEach(function(dx){
+        flat(g,box(.08,.55,.08),DEEP,1.8+dx,1.62,.95);});
+    }
     /* props 按 type */
     if(f.type==="shop-equipment"){
       part(g,sph(.36,16,12),0x8fe8ff,-1.95,2.9,-.55,{ol:1.06});
@@ -1028,6 +1032,7 @@ export function tryInteract(){
   }
   else if(nearFacility.type==="quest")openQuestPanel();
   else if(nearFacility.type==="loadout")openLoadout();
+  else if(nearFacility.type==="shop-item")openShop();
   else if(nearFacility.type==="teleport")return departFromTeleporter();
   else return false;
   return true;
@@ -1083,6 +1088,184 @@ export function cancelAcceptedQuest(){
   return true;
 }
 
+
+/* ---------- 補品商店 ----------
+   商品清單由 shopCatalog() 生成（equipment.ts 有 buyPrice 嘅補品），
+   加新補品填 catalog 就自動上架。買/賣分頁同屏一版，補品數量
+   逐件加減（1–99）；賣出分頁下半加背包裝備逐件賣（賣價
+   equipmentSellPrice 按部位 × 階級，已裝備 / 已預裝灰色唔賣得，
+   賣出要撳確認防誤觸）。買賣驗證喺 save.ts buy/sellConsumable
+   同 sellEquipment，失敗唔扣錢唔入貨，呢度只顯示原因。
+   清單長就喺 shop-list 入面捲，成版一屏。 */
+export var shopTab="buy";
+var shopQty={};
+var shopNotice="";
+var shopNoticeErr=false;
+var shopPendingSellUid=null; /* 等緊確認賣出嘅裝備 uid */
+export function openShop(){
+  shopPendingSellUid=null;
+  shopNotice="補品買入後入背包堆疊，喺換裝終端安排入快捷格 6-0 使用。賣出分頁可以賣補品同背包裝備。";
+  shopNoticeErr=false;
+  renderShop();
+  $("shopScr").classList.remove("hidden");
+  G.uiOpen="shop";SFX.ja();
+}
+function shopQtyOf(id){
+  var q=shopQty[id]||1;
+  return Math.max(1,Math.min(99,q));
+}
+export function renderShop(){
+  $("shopCredits").textContent=SAVE.credits||0;
+  $("creditsNum").textContent=SAVE.credits||0;
+  $("shopBag").textContent="🎒 背包 "+backpackUsed()+"/"+BACKPACK_CAPACITY+" 格";
+  Array.prototype.forEach.call(document.querySelectorAll("[data-shoptab]"),function(b){
+    b.classList.toggle("on",b.getAttribute("data-shoptab")===shopTab);
+  });
+  var buying=shopTab==="buy";
+  $("shopList").innerHTML=shopCatalog().map(function(it){
+    var qty=shopQtyOf(it.id),owned=consumableCount(it.id);
+    var unit=buying?it.buyPrice:sellPriceOf(it);
+    var total=unit*qty;
+    var disabled=buying?SAVE.credits<total:owned<qty;
+    var eff=it.heal?"回復 HP "+it.heal:"回復 WE "+it.weRestore;
+    return "<div class='shop-row'>"+itemIconSvg(it)+
+      "<div class='shop-main'><b>"+it.name+"</b> "+
+      "<span class='shop-owned'>持有 x"+owned+"</span>"+
+      "<small>"+eff+" ・ "+(buying?"買入":"賣出")+" "+unit+
+      " 信用點/件"+(buying?"（賣出半價 "+sellPriceOf(it)+"）":"")+"</small></div>"+
+      "<div class='shop-qty'>"+
+      "<button type='button' data-shopqty='"+it.id+":-1' aria-label='減少數量'>−</button>"+
+      "<span class='shop-qty-num'>"+qty+"</span>"+
+      "<button type='button' data-shopqty='"+it.id+":1' aria-label='增加數量'>＋</button></div>"+
+      "<button type='button' class='shop-act"+(buying?"":" sell")+
+      "' data-shopact='"+it.id+"'"+(disabled?" disabled":"")+">"+
+      (buying?"🛒 買入 ":"💱 賣出 ")+qty+" 件<br>"+
+      (buying?"−":"+")+total+" 信用點</button></div>";
+  }).join("")+(buying?"":shopEquipmentRows());
+  var n=$("shopNotice");
+  n.textContent=shopNotice;
+  n.classList.toggle("err",shopNoticeErr);
+}
+/* 賣出分頁下半：背包裝備逐件列（名稱 / 部位 / 數值 / 賣價），
+   重複件分開賣；已裝備 / 已預裝灰色註明唔賣得。撳賣出先變
+   確認列（確認 / 取消），確認先真賣，防誤觸。 */
+function shopEquipmentRows(){
+  var list=equipmentSellList();
+  var html="<div class='shop-section'>🎒 背包裝備 ・ 逐件賣出"+
+    "<small>已裝備 / 已預裝唔可以賣，要賣先去換裝終端卸下</small></div>";
+  if(!list.length)
+    return html+"<div class='shop-empty'>背包冇裝備可賣。</div>";
+  return html+list.map(function(row){
+    var it=row.item,price=equipmentSellPrice(it);
+    var kindLine=it.kind==="weapon"
+      ?(it.weaponType==="buster"?"手炮":"光劍")+" ・ 攻擊 "+
+        it.attack.join("/")+" ・ "+(it.tier||1)+" 級"
+      :SLOT_NAMES[it.slot]+" ・ "+it.desc+" ・ "+(it.tier||1)+" 級";
+    var act;
+    if(!row.sellable)
+      act="<button type='button' class='shop-act sell' disabled>"+
+        row.note+"</button>";
+    else if(shopPendingSellUid===row.uid)
+      act="<span class='shop-confirm'>賣出「"+it.name+"」？"+
+        "<button type='button' class='shop-act sell' "+
+        "data-sellequip-confirm='"+row.uid+"'>✔ 確認 +"+price+
+        "</button><button type='button' class='shop-act cancel' "+
+        "data-sellequip-cancel='1'>✕ 取消</button></span>";
+    else
+      act="<button type='button' class='shop-act sell' "+
+        "data-sellequip='"+row.uid+"'>💱 賣出<br>+"+price+
+        " 信用點</button>";
+    return "<div class='shop-row"+(row.sellable?"":" equipped")+"'>"+
+      itemIconSvg(it)+
+      "<div class='shop-main'><b>"+it.name+"</b>"+
+      "<small>"+kindLine+"</small></div>"+act+"</div>";
+  }).join("");
+}
+function shopFail(reason,it){
+  shopNoticeErr=true;SFX.empty();
+  if(reason==="no-credits")
+    shopNotice="⚠ 信用點唔夠買「"+it.name+"」，冇扣錢。打任務賺信用點再嚟。";
+  else if(reason==="backpack-full")
+    shopNotice="⚠ 背包已滿（"+backpackUsed()+"/"+BACKPACK_CAPACITY+
+      " 格），買唔入「"+it.name+"」，冇扣錢。返換裝終端整理或賣走補品。";
+  else if(reason==="not-enough")
+    shopNotice="⚠ 「"+it.name+"」持有數量唔夠賣，冇交易。";
+  else if(reason==="equipped")
+    shopNotice="⚠ 「"+it.name+"」已裝備 / 已預裝，唔可以賣。去換裝終端卸下先。";
+  else if(reason==="last-weapon")
+    shopNotice="⚠ 「"+it.name+"」係最後一件武器，唔可以賣，唔好賣到冇武器出擊。";
+  else shopNotice="⚠ 交易唔成功，冇扣錢。";
+}
+function bindShopUI(){
+  Array.prototype.forEach.call(document.querySelectorAll("[data-shoptab]"),function(b){
+    b.addEventListener("click",function(){
+      shopTab=b.getAttribute("data-shoptab");
+      shopPendingSellUid=null;SFX.ja();renderShop();
+    });
+  });
+  $("shopCloseBtn").addEventListener("click",closePanels);
+  /* 數量加減 + 買賣掣：清單重畫唔使重綁，委派喺容器 */
+  $("shopList").addEventListener("click",function(ev){
+    var t=ev.target;
+    while(t&&t!==$("shopList")&&!t.getAttribute("data-shopqty")&&
+      !t.getAttribute("data-shopact")&&!t.getAttribute("data-sellequip")&&
+      !t.getAttribute("data-sellequip-confirm")&&
+      !t.getAttribute("data-sellequip-cancel"))t=t.parentNode;
+    if(!t||t===$("shopList"))return;
+    var q=t.getAttribute("data-shopqty");
+    if(q){
+      var parts=q.split(":");
+      shopQty[parts[0]]=Math.max(1,Math.min(99,
+        shopQtyOf(parts[0])+parseInt(parts[1],10)));
+      SFX.ja();renderShop();return;
+    }
+    /* 裝備賣出：撳賣出 -> 確認列；取消唔賣；確認先交易 */
+    if(t.getAttribute("data-sellequip-cancel")){
+      shopPendingSellUid=null;SFX.ja();renderShop();return;
+    }
+    var sellUid=t.getAttribute("data-sellequip");
+    if(sellUid){
+      shopPendingSellUid=sellUid;SFX.ja();renderShop();return;
+    }
+    var confirmUid=t.getAttribute("data-sellequip-confirm");
+    if(confirmUid){
+      var inst=findInstance(confirmUid);
+      var eit=inst?EQUIPMENT_BY_ID[inst.id]:null;
+      var r3=sellEquipment(confirmUid);
+      shopPendingSellUid=null;
+      if(r3.ok){
+        shopNoticeErr=false;SFX.heal();
+        shopNotice="✔ 賣出「"+r3.name+"」，+"+r3.gain+
+          " 信用點（餘額 "+r3.credits+"，背包 "+
+          r3.used+"/"+BACKPACK_CAPACITY+" 格）";
+      }else if(eit)shopFail(r3.reason,eit);
+      else{shopNoticeErr=true;shopNotice="⚠ 嗰件裝備已經唔喺背包，冇交易。"}
+      renderShop();return;
+    }
+    var id=t.getAttribute("data-shopact");
+    if(!id||t.disabled)return;
+    var it=EQUIPMENT_BY_ID[id],qty=shopQtyOf(id);
+    if(shopTab==="buy"){
+      var r=buyConsumable(id,qty);
+      if(r.ok){
+        shopNoticeErr=false;SFX.heal();
+        shopNotice="✔ 買入「"+it.name+"」x"+qty+"，−"+r.cost+
+          " 信用點（餘額 "+r.credits+"，持有 x"+r.owned+"）";
+      }else shopFail(r.reason,it);
+    }else{
+      var r2=sellConsumable(id,qty);
+      if(r2.ok){
+        shopNoticeErr=false;SFX.heal();
+        shopNotice="✔ 賣出「"+it.name+"」x"+qty+"，+"+r2.gain+
+          " 信用點（餘額 "+r2.credits+"，持有 x"+r2.owned+"）";
+        if(shopQtyOf(id)>Math.max(1,r2.owned))
+          shopQty[id]=Math.max(1,r2.owned);
+      }else shopFail(r2.reason,it);
+    }
+    renderShop();
+  });
+}
+
 /* ---------- quest counter: list -> detail ----------
    列表由 quests.ts registry 生成；加新任務唔使改呢度。 */
 export var selectedQuestId=null;
@@ -1094,12 +1277,14 @@ export function openQuestPanel(){
 export function closePanels(){
   $("questScr").classList.add("hidden");
   $("loadoutScr").classList.add("hidden");
+  $("shopScr").classList.add("hidden");
   G.uiOpen=null;
 }
 function statsLine(){
   var st=derivedStats();
   return "HP "+st.maxHp+" ・ WE "+st.maxWe+" ・ 攻擊 ×"+st.atkMult.toFixed(2)+
-    " ・ 防禦 "+st.def+" ・ 移速 ×"+st.speedMult.toFixed(2);
+    " ・ 防禦 "+st.def+" ・ 移速 ×"+st.speedMult.toFixed(2)+
+    " ・ 💰 信用點 "+(SAVE.credits||0);
 }
 /* 由任務 drops 表砌報酬摘要，唔寫死物品名 */
 function rewardSummary(quest){
@@ -1284,10 +1469,17 @@ function effectRows(it){
       ["可配技能",SKILL_CATALOG.filter(function(sk){
         return sk.weaponType===it.weaponType}).map(function(sk){
         return sk.name+(skillUnlocked(sk.id)?"":"（未解鎖）")}).join("、")]];
-  if(it.kind==="consumable")
-    return [["效果","使用回復 HP "+(it.heal||0)],
+  if(it.kind==="consumable"){
+    var eff=[];
+    if(it.heal)eff.push("回復 HP "+it.heal);
+    if(it.weRestore)eff.push("回復 WE "+it.weRestore);
+    var rows=[["效果","使用"+eff.join(" ・ ")],
       ["使用方法","安排入 subpalette 快捷格，任務中㩒 6-0"],
       ["每格重疊上限",it.stackLimit||99]];
+    if(it.buyPrice)rows.push(["補品商店","買入 "+it.buyPrice+
+      " 信用點 ・ 賣出 "+sellPriceOf(it)+" 信用點"]);
+    return rows;
+  }
   var rows=[];
   for(var k in STAT_LABELS)if(it.stats&&it.stats[k])
     rows.push([STAT_LABELS[k],(it.stats[k]>0?"+":"")+it.stats[k]]);
@@ -1827,6 +2019,7 @@ export function bindLobbyUI(){
   });
   $("questBackBtn").addEventListener("click",renderQuestList);
   $("questCancelBtn").addEventListener("click",closePanels);
+  bindShopUI();
   $("loadoutCloseBtn").addEventListener("click",closePanels);
   Array.prototype.forEach.call(document.querySelectorAll("[data-lopage]"),function(b){
     b.addEventListener("click",function(){

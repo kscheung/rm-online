@@ -526,3 +526,86 @@
     #testControls{left:8px;top:calc(178px + env(safe-area-inset-top,0px))}
     #testControls button{min-width:146px;padding:6px 9px}
   }
+
+  /* ---------- credits + item shop ---------- */
+  #creditsLine{margin-top:3px;font-size:12.5px;font-weight:900;color:#ffe45e;text-shadow:1px 1px 0 #000}
+  #creditsLine b{font-variant-numeric:tabular-nums}
+  .shop-card{max-width:620px;overflow:hidden;display:flex;flex-direction:column}
+  .shop-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+  .shop-head h1{font-size:clamp(30px,6vw,42px)}
+  .shop-wallet{text-align:right;flex:none}
+  .shop-balance{background:#0d2352;border:3px solid #ffd83d;color:#ffe45e;
+    font-size:17px;font-weight:900;padding:7px 12px;transform:skewX(-6deg);
+    font-variant-numeric:tabular-nums;white-space:nowrap}
+  .shop-bag{margin-top:5px;font-size:12px;font-weight:800;color:#9be9ff}
+  .shop-tabs{display:flex;gap:8px;margin-top:14px}
+  .shop-tab{flex:1;padding:10px;font-size:16px;font-weight:900;color:#dff4ff;
+    background:#123a7d;border:3px solid #0a0a12;box-shadow:3px 3px 0 #000;transform:skewX(-6deg)}
+  .shop-tab.on{background:linear-gradient(180deg,#ffe45e,#ffb800);color:#111}
+  .shop-list{margin-top:12px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;min-height:0}
+  .shop-row{display:flex;align-items:center;gap:10px;background:#0d2352;
+    border:3px solid #0a0a12;padding:9px 12px;margin-bottom:8px;transform:skewX(-3deg)}
+  .shop-row .bp-ic{width:42px;height:42px;flex:none}
+  .shop-main{flex:1;min-width:0}
+  .shop-main b{color:#fff;font-size:16px}
+  .shop-main small{display:block;color:#9be9ff;font-weight:700;font-size:12px;line-height:1.45}
+  .shop-owned{color:#ffd83d;font-weight:900;white-space:nowrap}
+  .shop-qty{display:flex;align-items:center;gap:4px;flex:none}
+  .shop-qty button{width:34px;height:38px;font-size:18px;font-weight:900;color:#fff;
+    background:#123a7d;border:3px solid #0a0a12}
+  .shop-qty .shop-qty-num{min-width:34px;text-align:center;font-size:17px;
+    font-weight:900;color:#fff;font-variant-numeric:tabular-nums}
+  .shop-act{flex:none;min-width:104px;padding:10px 8px;font-size:15px;font-weight:900;
+    color:#111;background:linear-gradient(180deg,#7dff8a,#14b83a);
+    border:3px solid #0a0a12;box-shadow:3px 3px 0 #000;font-variant-numeric:tabular-nums}
+  .shop-act.sell{background:linear-gradient(180deg,#ffe45e,#ffb800)}
+  .shop-act:disabled{opacity:.45;cursor:default}
+  .shop-section{margin:14px 2px 8px;font-size:15px;font-weight:900;color:#ffe45e}
+  .shop-section small{display:block;font-size:12px;font-weight:700;color:#9be9ff;margin-top:2px}
+  .shop-empty{font-size:13px;font-weight:800;color:#9be9ff;padding:6px 2px 10px}
+  .shop-row.equipped{opacity:.55}
+  .shop-confirm{display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+    font-size:13px;font-weight:900;color:#ffe45e}
+  .shop-act.cancel{background:linear-gradient(180deg,#e8f4ff,#9fc6e8)}
+  .shop-notice{margin-top:10px;font-size:13px;font-weight:800;color:#cfeaff;
+    background:rgba(18,58,125,.65);border:2px dashed rgba(125,215,255,.5);
+    padding:8px 11px;line-height:1.5}
+  .shop-notice.err{color:#ffb3c1;border-color:rgba(255,107,157,.7)}
+  @media (max-width:640px){
+    .shop-card{padding:14px 12px 12px}
+    .shop-head h1{font-size:30px}
+    .shop-balance{font-size:14px;padding:6px 8px}
+    .shop-row{flex-wrap:wrap;gap:7px;padding:8px 9px}
+    .shop-row .bp-ic{width:34px;height:34px}
+    .shop-main{flex:1 1 calc(100% - 110px)}
+    .shop-qty{margin-left:auto}
+    .shop-qty button{width:38px;height:42px}
+    .shop-act{flex:1 1 100%;padding:12px;font-size:16px}
+    .shop-confirm{flex:1 1 100%}
+    .shop-confirm .shop-act{flex:1 1 40%}
+    .shop-tab{padding:12px 6px}
+  }
+  /* 商店一屏：三件商品 + 提示 + 離開掣唔使捲 */
+  .shop-card{padding:16px 20px 14px}
+  .shop-head h1{font-size:36px}
+  .shop-tabs{margin-top:10px}
+  .shop-tab{padding:8px}
+  .shop-list{margin-top:10px}
+  .shop-row{padding:7px 11px;margin-bottom:7px}
+  .shop-row .bp-ic{width:36px;height:36px}
+  .shop-act{padding:7px 8px}
+  .shop-notice{margin-top:8px;padding:7px 10px}
+  .shop-card .bigbtn{margin-top:10px;padding:10px}
+  @media (max-width:640px){
+    .shop-card{padding:12px 12px 10px}
+    .shop-head h1{font-size:28px}
+    .shop-tabs{margin-top:8px}.shop-tab{padding:9px 6px;font-size:15px}
+    .shop-list{margin-top:8px}
+    .shop-row{gap:5px;padding:6px 8px;margin-bottom:6px}
+    .shop-row .bp-ic{width:30px;height:30px}
+    .shop-main b{font-size:15px}
+    .shop-qty button{width:36px;height:36px}
+    .shop-act{padding:8px;font-size:15px}
+    .shop-notice{font-size:12px;padding:6px 8px}
+    .shop-card .bigbtn{padding:10px;font-size:18px}
+  }

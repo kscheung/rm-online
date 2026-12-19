@@ -11,6 +11,7 @@ import { updateGlbHero } from './glbHunter';
 import { joyVec, keys, updateKeyboardCamera } from './input';
 import { LOBBY_BOUNDS, lobbyColliders } from './lobby';
 import { SAVE, consumeItem, consumableCount, currentPalette, currentWeaponItem, setActivePalette, skillUnlocked, switchPalette } from './save';
+import { EQUIPMENT_BY_ID } from './equipment';
 import { SKILL_BY_ID } from './skills';
 import { camera } from './scene';
 import { G, P, enemies, hero, heroMats, refreshHeroGear } from './state';
@@ -289,6 +290,17 @@ export function tryPaletteIndex(idx){
     updateHUD(true);
   }
 }
+function applyConsumable(it){
+  var parts=[];
+  if(it.heal){P.hp=clamp(P.hp+it.heal,0,P.maxHp);parts.push("✚ +"+it.heal+" HP")}
+  if(it.weRestore){P.we=clamp(P.we+it.weRestore,0,P.maxWe);
+    parts.push("⚡ +"+it.weRestore+" WE")}
+  if(!parts.length)parts.push(it.name);
+  P.healT=.8;SFX.heal();
+  spawnParticles(P.x,P.y+1.2,P.z,30,it.color||0x51ff8a,3,.8,1.1,-3,3.5);
+  spawnDmgNum(P.x,P.y+3,P.z,parts.join(" ・ "),"ice",24);
+  updateHUD(true);
+}
 /* subpalette 道具快捷格（鍵 6/7/8/9/0，T = 第一格別名） */
 export function useSubpalette(slotIdx){
   if(G.mode!=="playing"||P.dead)return;
@@ -299,16 +311,18 @@ export function useSubpalette(slotIdx){
     return;
   }
   if(consumableCount(itemId)<=0){
-    SFX.empty();spawnDmgNum(P.x,P.y+2.9,P.z,"冇貨喇！（敵機掉落補充）","hurt",16);return;
+    SFX.empty();spawnDmgNum(P.x,P.y+2.9,P.z,"冇貨喇！（大廳補品商店補充）","hurt",16);return;
   }
-  if(P.hp>=P.maxHp){spawnDmgNum(P.x,P.y+2.9,P.z,"HP 全滿","ice",16);return}
+  /* 補品效果跟 catalog：heal 回 HP、weRestore 回 WE（能源膠囊）。
+     對應資源全滿就唔消耗，唔好浪費。 */
+  var def=EQUIPMENT_BY_ID[itemId];
+  if(!def)return;
+  if(def.heal&&P.hp>=P.maxHp){spawnDmgNum(P.x,P.y+2.9,P.z,"HP 全滿","ice",16);return}
+  if(def.weRestore&&!def.heal&&P.we>=P.maxWe){
+    spawnDmgNum(P.x,P.y+2.9,P.z,"WE 全滿","ice",16);return}
   var it=consumeItem(itemId);
   if(!it)return;
-  var heal=it.heal||40;
-  P.hp=clamp(P.hp+heal,0,P.maxHp);P.healT=.8;SFX.heal();
-  spawnParticles(P.x,P.y+1.2,P.z,30,0x51ff8a,3,.8,1.1,-3,3.5);
-  spawnDmgNum(P.x,P.y+3,P.z,"✚ +"+heal+" HP","ice",24);
-  updateHUD(true);
+  applyConsumable(it);
 }
 export function tryHeal(){
   if(G.mode!=="playing"||P.dead)return;

@@ -1,6 +1,6 @@
 // @ts-nocheck
 /* ================= SAVE / BACKPACK / PALETTE / DROPS =================
-   localStorage 存檔（v4，武器 palette）：
+   localStorage 存檔（v5，武器 palette + 信用點）：
    - items：背包實例陣列，每個實例佔一格。武器 / 裝甲逐件一個
      實例（重複件各自佔格）；補品同款重疊帶 qty，上限 stackLimit。
    - equipped：{head/body/arm/foot: 實例|null} 已裝備裝甲，
@@ -15,20 +15,31 @@
    - skillsUnlocked：{技能id: bool}，冰結散射 Boss 掉落解鎖，
      其餘 starter 開局解鎖。
    - questClears / clears / quests：任務完成次數。
+   - credits：信用點（補品商店貨幣）。新存檔 / 舊存檔遷移
+     一律俾起始金額 STARTING_CREDITS；任務結算按擊殺 / Boss /
+     評級發放（awardQuestCredits），買賣經 buy/sellConsumable。
    背包容量 BACKPACK_CAPACITY：掉落入庫永遠成功，超格照入庫
    （UI 警示），唔會唔見物品；卸下裝甲 / 武器如果背包已滿就
    唔俾卸（UI 講明）。
-   舊存檔自動 migrate 做 v4：
+   舊存檔自動 migrate 做 v5（v4 只係冇 credits，補起始金額）：
    - v3（實例制，冰/電係特殊武器裝備）、v2 / v1（數量制）：
      冰/電轉技能解鎖狀態，俾返基本手炮 + 基本光劍預裝入
      palette 1 / 2（技能預配好），裝甲、膠囊、完成次數保留，
      subpalette 預設膠囊入第一格。
    嵌入式預覽可能封 localStorage：try/catch，封咗用記憶體存檔。 */
 import { BACKPACK_CAPACITY, EQUIPMENT_BY_ID, EQUIPMENT_CATALOG,
-  SLOT_NAMES, SLOT_ORDER } from './equipment';
+  SLOT_NAMES, SLOT_ORDER, equipmentSellPrice } from './equipment';
 import { SKILL_BY_ID, SKILL_CATALOG } from './skills';
 
-var SAVE_KEY="rm-online-save-v1"; /* key 名保留，入面格式升 v4 */
+var SAVE_KEY="rm-online-save-v1"; /* key 名保留，入面格式升 v5 */
+/* 信用點經濟（暫時數字，改呢度就得）：
+   起始 500；冰原全清（21 小怪+Boss）收入 398–518（視評級），
+   熔爐必經約 590–700、全清最高約 900。修復膠囊 60 / 能源
+   膠囊 50 / 大型修復 130：一局買到幾支補給，唔會一局刷爆，
+   起始金額亦夠開局先買一輪。賣出半價。 */
+export var STARTING_CREDITS=500;
+export var QUEST_CREDIT_REWARD={perKill:8,boss:200,
+  rank:{S:150,A:100,B:60,C:30},defeatKillMult:.5};
 export var PALETTE_COUNT=3, PALETTE_SKILL_SLOTS=3, SUBPALETTE_SLOTS=5;
 export var SUBPALETTE_KEYS=["6","7","8","9","0"];
 export var saveAvailable=true;
@@ -51,9 +62,9 @@ function defaultSkillsUnlocked(){
   return u;
 }
 function defaultSave(){
-  var d={version:4,items:[],equipped:{},palettes:emptyPalettes(),
-    activePalette:0,subpalette:["capsule",null,null,null,null],
-    skillsUnlocked:defaultSkillsUnlocked(),
+  var d={version:5,items:[],equipped:{},palettes:emptyPalettes(),
+    activePalette:0,subpalette:["capsule","energy-capsule",null,null,null],
+    skillsUnlocked:defaultSkillsUnlocked(),credits:STARTING_CREDITS,
     questClears:{},clears:0,quests:0,nextUid:1};
   SLOT_ORDER.forEach(function(sl){d.equipped[sl]=null});
   /* 開局：基本手炮入 palette 1（配電技能），基本光劍入 palette 2
@@ -85,11 +96,14 @@ function cleanSkills(d,palette){
 }
 function sanitize(s){
   if(!s||typeof s!=="object")return defaultSave();
-  if(s.version===4)return sanitizeV4(s);
+  if(s.version===4||s.version===5)return sanitizeV4(s);
   return migrateLegacy(s);
 }
 function sanitizeV4(s){
   var d=defaultSave();d.items=[];d.nextUid=1;
+  /* v4 冇 credits：補起始金額；v5 有就保留（夾返非負整數） */
+  d.credits=(typeof s.credits==="number"&&isFinite(s.credits))
+    ?Math.max(0,Math.floor(s.credits)):STARTING_CREDITS;
   SLOT_ORDER.forEach(function(sl){d.equipped[sl]=null});
   d.palettes=emptyPalettes();
   SKILL_CATALOG.forEach(function(sk){
@@ -214,7 +228,7 @@ export function loadSave(){
     if(raw){
       var parsed=JSON.parse(raw);
       SAVE=sanitize(parsed);
-      if(parsed.version!==4)persistSave();
+      if(parsed.version!==5)persistSave();
     }
   }catch(e){saveAvailable=false}
   return SAVE;
@@ -510,5 +524,149 @@ export function grantItem(itemId,source){
   persistSave();
   return {kind:it.kind,id:it.id,name:it.name,icon:it.icon,desc:desc,
     color:it.color,isNew:isNew,source:source,overflow:overflow};
+}
+/* ---------- 信用點 / 補品商店 ----------
+   買：先驗證（商品 / 數量 / 錢 / 背包格）先扣錢入庫，任何一項
+   唔過都唔扣錢唔入貨，回傳 reason 俾 UI 講明。背包格計法：
+   同款現有 stack 嘅剩餘位先用，唔夠先開新格；新格數超過
+   剩餘容量就拒絕（同掉落唔同，商店唔俾超格買）。
+   賣：半價（buyPrice/2 向下取整），數量唔可以多過持有。 */
+export function sellPriceOf(it){return equipmentSellPrice(it)}
+export function shopCatalog(){
+  return EQUIPMENT_CATALOG.filter(function(it){
+    return it.kind==="consumable"&&it.buyPrice>0});
+}
+function cleanQty(qty){
+  qty=Math.floor(qty||0);
+  return qty>0?qty:0;
+}
+export function buyConsumable(itemId,qty){
+  var it=EQUIPMENT_BY_ID[itemId];
+  qty=cleanQty(qty);
+  if(!it||it.kind!=="consumable"||!it.buyPrice)
+    return {ok:false,reason:"not-sold"};
+  if(!qty)return {ok:false,reason:"bad-qty"};
+  var cost=it.buyPrice*qty;
+  if(SAVE.credits<cost)
+    return {ok:false,reason:"no-credits",cost:cost,credits:SAVE.credits};
+  var limit=it.stackLimit||99,room=0;
+  SAVE.items.forEach(function(x){
+    if(x.id===it.id)room+=Math.max(0,limit-(x.qty||1))});
+  var newSlots=Math.ceil(Math.max(0,qty-room)/limit);
+  if(backpackUsed()+newSlots>BACKPACK_CAPACITY)
+    return {ok:false,reason:"backpack-full",cost:cost,
+      used:backpackUsed(),capacity:BACKPACK_CAPACITY};
+  SAVE.credits-=cost;
+  var left=qty;
+  for(var i=0;i<SAVE.items.length&&left>0;i++){
+    var x=SAVE.items[i];
+    if(x.id!==it.id)continue;
+    var add=Math.min(limit-(x.qty||1),left);
+    if(add>0){x.qty=(x.qty||1)+add;left-=add}
+  }
+  while(left>0){
+    var q=Math.min(limit,left);
+    SAVE.items.push(newInstance(SAVE,it.id,q));left-=q;
+  }
+  persistSave();
+  return {ok:true,itemId:it.id,qty:qty,cost:cost,
+    credits:SAVE.credits,owned:consumableCount(it.id)};
+}
+export function sellConsumable(itemId,qty){
+  var it=EQUIPMENT_BY_ID[itemId];
+  qty=cleanQty(qty);
+  if(!it||it.kind!=="consumable"||!it.buyPrice)
+    return {ok:false,reason:"not-sold"};
+  if(!qty)return {ok:false,reason:"bad-qty"};
+  var owned=consumableCount(it.id);
+  if(qty>owned)return {ok:false,reason:"not-enough",owned:owned};
+  var gain=sellPriceOf(it)*qty,left=qty;
+  /* 由細 stack 先扣，盡量清空格位 */
+  var stacks=SAVE.items.filter(function(x){return x.id===it.id})
+    .sort(function(a,b){return (a.qty||1)-(b.qty||1)});
+  stacks.forEach(function(x){
+    if(left<=0)return;
+    var take=Math.min(x.qty||1,left);
+    x.qty=(x.qty||1)-take;left-=take;
+  });
+  SAVE.items=SAVE.items.filter(function(x){
+    return !(x.id===it.id&&(x.qty||1)<=0)});
+  SAVE.credits+=gain;
+  persistSave();
+  return {ok:true,itemId:it.id,qty:qty,gain:gain,
+    credits:SAVE.credits,owned:consumableCount(it.id)};
+}
+/* 賣背包入面一件裝備（武器 / 裝甲逐件賣，唔堆疊）：賣價由
+   equipment.ts 部位基礎價 × 階級倍率定。已裝備裝甲 / 已預裝
+   palette 武器唔喺背包，傳佢哋 uid 會回 reason:"equipped"
+   擋走；最後一件武器唔俾賣，唔好賣到冇武器出擊。成功先
+   移除實例（背包空一格）+ 加信用點 + 存檔。 */
+export function sellEquipment(uid){
+  var idx=-1;
+  for(var i=0;i<SAVE.items.length;i++)
+    if(SAVE.items[i].uid===uid){idx=i;break}
+  if(idx<0){
+    var inUse=SLOT_ORDER.some(function(sl){
+      return SAVE.equipped[sl]&&SAVE.equipped[sl].uid===uid})||
+      SAVE.palettes.some(function(pal){
+        return pal.weapon&&pal.weapon.uid===uid});
+    return {ok:false,reason:inUse?"equipped":"not-found"};
+  }
+  var inst=SAVE.items[idx],it=EQUIPMENT_BY_ID[inst.id];
+  if(!it||it.kind==="consumable")
+    return {ok:false,reason:"not-equipment"};
+  if(it.kind==="weapon"){
+    var weapons=SAVE.items.filter(function(x){
+      var xi=EQUIPMENT_BY_ID[x.id];
+      return xi&&xi.kind==="weapon"}).length+
+      SAVE.palettes.filter(function(pal){return pal.weapon}).length;
+    if(weapons<=1)return {ok:false,reason:"last-weapon"};
+  }
+  var gain=equipmentSellPrice(it);
+  SAVE.items.splice(idx,1);
+  SAVE.credits+=gain;
+  persistSave();
+  return {ok:true,uid:uid,itemId:it.id,name:it.name,gain:gain,
+    credits:SAVE.credits,used:backpackUsed()};
+}
+/* 商店賣出清單用：背包裝備（可賣）+ 已裝備 / 已預裝（灰色
+   顯示，sellable:false），逐件一個實例，重複件分開列。 */
+export function equipmentSellList(){
+  var out=[];
+  SAVE.items.forEach(function(inst){
+    var it=EQUIPMENT_BY_ID[inst.id];
+    if(it&&it.kind!=="consumable")
+      out.push({uid:inst.uid,item:it,sellable:true,note:""});
+  });
+  SLOT_ORDER.forEach(function(sl){
+    var inst=SAVE.equipped[sl];
+    if(inst)out.push({uid:inst.uid,item:EQUIPMENT_BY_ID[inst.id],
+      sellable:false,note:"已裝備 ・ 唔可以賣"});
+  });
+  SAVE.palettes.forEach(function(pal,i){
+    if(pal.weapon)out.push({uid:pal.weapon.uid,
+      item:EQUIPMENT_BY_ID[pal.weapon.id],sellable:false,
+      note:"已預裝 Palette "+(i+1)+" ・ 唔可以賣"});
+  });
+  return out;
+}
+/* 任務結算發信用點：擊殺（唔計 Boss 本身）× perKill +
+   Boss 獎金 + 評級獎金；失敗只有擊殺半額，冇 Boss / 評級。
+   回傳明細俾結算畫面顯示。 */
+export function awardQuestCredits(opts){
+  opts=opts||{};
+  var kills=Math.max(0,Math.floor(opts.kills||0));
+  var victory=!!opts.victory;
+  var nonBoss=victory?Math.max(0,kills-1):kills;
+  var killCredits=Math.floor(nonBoss*QUEST_CREDIT_REWARD.perKill*
+    (victory?1:QUEST_CREDIT_REWARD.defeatKillMult));
+  var bossCredits=victory?QUEST_CREDIT_REWARD.boss:0;
+  var rankCredits=victory?(QUEST_CREDIT_REWARD.rank[opts.rank]||0):0;
+  var total=killCredits+bossCredits+rankCredits;
+  SAVE.credits+=total;
+  persistSave();
+  return {killCredits:killCredits,bossCredits:bossCredits,
+    rankCredits:rankCredits,total:total,credits:SAVE.credits,
+    nonBossKills:nonBoss};
 }
 loadSave();

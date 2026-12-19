@@ -19,6 +19,7 @@
     <div class="barwrap"><span class="barlabel">HP</span><div class="bar"><div class="fill" id="hpfill"></div><div class="segs"></div></div><span class="barnum" id="hpnum">100/100</span></div>
     <div class="barwrap"><span class="barlabel">WE</span><div class="bar"><div class="fill" id="wefill"></div><div class="segs"></div></div><span class="barnum" id="wenum">100/100</span></div>
     <div id="subtank">備用能源罐 <span id="tanks"></span> <span class="key">[R] 回復</span> ・ 道具快捷格 <span class="key">[6-0]</span>（大廳背包安排）</div>
+    <div id="creditsLine">💰 信用點 <b id="creditsNum">500</b></div>
   </div></div>
 
   <div id="mission" class="panel"><div>
@@ -142,7 +143,9 @@
       <div class="st"><div class="v" id="stKills">0</div><div class="l">擊破 KILLS</div></div>
       <div class="st"><div class="v" id="stJA">0</div><div class="l">精準連擊</div></div>
       <div class="st"><div class="v" id="stRank">S</div><div class="l">評價 RANK</div></div>
+      <div class="st"><div class="v" id="stCredits">+0</div><div class="l">信用點 CREDITS</div></div>
     </div>
+    <div class="fineprint" id="creditsBreakdown"></div>
     <div class="lo-sec" style="margin-top:14px">🎁 本次掉落 DROPS</div>
     <div id="dropList"></div>
     <div class="fineprint" id="rankFormula"></div>
@@ -172,6 +175,28 @@
       <button class="ghostbtn hidden" id="questCancelAcceptedBtn">✕ 取消已接任務</button>
       <button class="ghostbtn" id="questBackBtn">↩ 返回任務列表</button>
     </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="shopScr">
+  <div class="card shop-card">
+    <div class="shop-head">
+      <div>
+        <div class="kicker">ITEM SHOP ・ 商店街</div>
+        <h1>補品<span class="y">商店</span></h1>
+      </div>
+      <div class="shop-wallet">
+        <div class="shop-balance">💰 <b id="shopCredits">500</b> 信用點</div>
+        <div class="shop-bag" id="shopBag"></div>
+      </div>
+    </div>
+    <div class="shop-tabs" id="shopTabs">
+      <button class="shop-tab on" data-shoptab="buy">🛒 買入</button>
+      <button class="shop-tab" data-shoptab="sell">💱 賣出（補品半價・裝備逐件）</button>
+    </div>
+    <div id="shopList" class="shop-list"></div>
+    <div class="shop-notice" id="shopNotice">補品買入後入背包堆疊，喺換裝終端安排入快捷格 6-0 使用。</div>
+    <button class="bigbtn" id="shopCloseBtn">✔ 離開商店</button>
   </div>
 </div>
 

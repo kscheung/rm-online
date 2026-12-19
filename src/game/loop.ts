@@ -9,7 +9,7 @@ import { pickups } from './lobby';
 import { frameHUD, hudDisp, updateHUD } from './hud';
 import { glbInfo, isGlbActive } from './glbHunter';
 import { resetInputState, updateKeyboardCamera } from './input';
-import { FACILITIES, LOBBY_BOUNDS, LOBBY_WALL_BOXES, STATIONS, acceptQuest, bindLobbyUI, cancelAcceptedQuest, departFromTeleporter, lobbyColliders, lobbyFadeables, lobbyGroup, openLoadout, openQuestPanel, renderLoadout, tryInteract, updateInteract, teleportFxState, updateLobbyFx, updatePickups } from './lobby';
+import { FACILITIES, LOBBY_BOUNDS, LOBBY_WALL_BOXES, STATIONS, acceptQuest, bindLobbyUI, cancelAcceptedQuest, departFromTeleporter, lobbyColliders, lobbyFadeables, lobbyGroup, closePanels, openLoadout, openQuestPanel, openShop, renderLoadout, renderShop, tryInteract, updateInteract, teleportFxState, updateLobbyFx, updatePickups } from './lobby';
 import { animateHero, updateLock, updatePlayer } from './player';
 import { updateProjectiles, updateShockwaves } from './projectiles';
 import { camera, renderer, scene, skyGroup, sun } from './scene';
@@ -18,7 +18,7 @@ import { G, P, TEST_SLOW_SCALE, acceptedQuest, applyEquipment, closeFullMap, tog
 import { EQUIPMENT_CATALOG } from './equipment';
 import { SKILL_CATALOG } from './skills';
 import { QUESTS } from './quests';
-import { SAVE, consumeItem, currentPalette, currentWeaponItem, equipInstance, grantItem, setPaletteSkill, setPaletteWeapon, setSubpalette, skillUnlocked, switchPalette, unequipSlot } from './save';
+import { SAVE, awardQuestCredits, buyConsumable, consumeItem, currentPalette, currentWeaponItem, equipInstance, grantItem, setPaletteSkill, setPaletteWeapon, sellConsumable, sellEquipment, setSubpalette, skillUnlocked, switchPalette, unequipSlot } from './save';
 import { ANIM, trySkill, trySwitchPalette, useSubpalette } from './player';
 import { damageEnemy, damagePlayer } from './damage';
 import { $, REDUCED, lerp, rand } from './util';
@@ -405,12 +405,12 @@ window.__RM_TEST__={G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_
   acceptedQuest:acceptedQuest,setAcceptedQuest:setAcceptedQuest,
   acceptQuest:acceptQuest,cancelAcceptedQuest:cancelAcceptedQuest,
   departFromTeleporter:departFromTeleporter,tryInteract:tryInteract,
-  openQuestPanel:openQuestPanel,updateInteract:updateInteract,
+  openQuestPanel:openQuestPanel,updateInteract:updateInteract,openShop:openShop,renderShop:renderShop,closePanels:closePanels,
   setTestMode:setTestMode,toggleTestMode:toggleTestMode,
   setSlowMotion:setSlowMotion,toggleSlowMotion:toggleSlowMotion,
   testTimeScale:testTimeScale,TEST_SLOW_SCALE:TEST_SLOW_SCALE,
   applyEquipment:applyEquipment,damageEnemy:damageEnemy,damagePlayer:damagePlayer,
-  grantItem:grantItem,consumeItem:consumeItem,equipInstance:equipInstance,
+  grantItem:grantItem,consumeItem:consumeItem,buyConsumable:buyConsumable,sellConsumable:sellConsumable,sellEquipment:sellEquipment,awardQuestCredits:awardQuestCredits,endGame:endGame,equipInstance:equipInstance,
   unequipSlot:unequipSlot,openLoadout:openLoadout,renderLoadout:renderLoadout,
   scene:scene,hero:hero,camera:camera,updateCamera:updateCamera,ANIM:ANIM,glbInfo:glbInfo,
   camObstacleDist:camObstacleDist,camWallDist:camWallDist,
