@@ -8,8 +8,9 @@
    （arena.ts / characters.ts 程序生成）；新地圖 / 新 Boss 外觀要
    另外加 builder，再喺度引用佢嘅 type。
    - id：唯一，唔好改舊 id（存檔用 id 記完成次數）
-   - waves：每波敵人 type 陣列（type 見 data.ts ENEMY_DEF），
-     打完所有波就出 Boss
+   - level.enemyBonus：模組區塊關卡（level.ts）中段每區額外敵人數；
+     地圖 = 起點區 + 隨機中段 4 區 + 精英守門區 + Boss 區，
+     第一區固定形狀零怪物；之後每區清敵開閘，種子決定組合/形狀/拼接
    - boss.stats：任務層覆寫 Boss 數值（hp / speed / dmgMult），
      唔填就用 data.ts ENEMY_DEF.boss 預設；boss.variant 揀
      Boss 配色變體（characters.ts buildBoss）；map.theme 揀
@@ -28,19 +29,10 @@ export var QUESTS=[
   {
     id:"ice-factory",
     name:"冰原工廠討伐作戰",
-    desc:"清除 3 波感染機械體，討伐大型暴走機械體「冰原企鵝・GLACIER PENGUIN」（弱點：電屬性 ⚡）。",
+    desc:"探索 7 個區域（每次組合唔同），逐區清除感染機械體開閘，最後討伐大型暴走機械體「冰原企鵝・GLACIER PENGUIN」（弱點：電屬性 ⚡）。",
     recommendedLevel:1,
     map:{id:"ice-factory-arena",name:"冰原工廠"},
-    waves:[
-      ["melee","melee","melee","flyer","flyer"],
-      ["melee","melee","flyer","flyer","flyer","heavy"],
-      ["melee","melee","melee","flyer","flyer","heavy","heavy"]
-    ],
-    waveBanners:[
-      "MISSION START — 敵機接近中！",
-      "增援接近 — 重炮台出現！",
-      "最終波 — 全力迎擊！"
-    ],
+    level:{enemyBonus:0},
     boss:{
       type:"boss",name:"冰原企鵝",sub:"GLACIER PENGUIN — 弱點：電屬性 ⚡",
       barName:"「冰原企鵝・GLACIER PENGUIN」",barWeak:"⚡ 弱點：電屬性技能「連鎖閃電」（手炮 palette 技能格）",
@@ -57,25 +49,16 @@ export var QUESTS=[
       consumablePool:["capsule"],
       consumableRates:{default:.3,heavy:.5}
     },
-    rank:{sTime:150,sHpRatio:.45,aTime:210,bTime:300},
+    rank:{sTime:420,sHpRatio:.45,aTime:540,bTime:720},
     unlock:{requiresQuest:null}
   },
   {
     id:"furnace-factory",
     name:"熔爐工廠討伐作戰",
-    desc:"清除 3 波強化感染機械體，討伐大型暴走機械體「熔爐雄獅・FURNACE LION」（弱點：冰屬性 ❄，抗電）。出擊前記得將冰結散射配入 Palette！",
+    desc:"探索 7 個區域（每次組合唔同，敵機更密），逐區清除強化感染機械體開閘，最後討伐大型暴走機械體「熔爐雄獅・FURNACE LION」（弱點：冰屬性 ❄，抗電）。出擊前記得將冰結散射配入 Palette！",
     recommendedLevel:2,
     map:{id:"furnace-factory-arena",name:"熔爐工廠",theme:"furnace"},
-    waves:[
-      ["melee","melee","melee","flyer","flyer","heavy"],
-      ["melee","melee","melee","flyer","flyer","heavy","heavy"],
-      ["melee","melee","melee","flyer","flyer","flyer","heavy","heavy"]
-    ],
-    waveBanners:[
-      "MISSION START — 熔爐熱浪逼近！",
-      "增援接近 — 重炮台增派！",
-      "最終波 — 熔爐全開，全力迎擊！"
-    ],
+    level:{enemyBonus:1},
     boss:{
       type:"boss",name:"熔爐雄獅",sub:"FURNACE LION — 弱點：冰屬性 ❄",
       barName:"「熔爐雄獅・FURNACE LION」",barWeak:"❄ 弱點：冰屬性技能「冰結散射」（手炮 palette 技能格）・ 抗電",
@@ -95,7 +78,7 @@ export var QUESTS=[
       consumablePool:["capsule"],
       consumableRates:{default:.3,heavy:.5}
     },
-    rank:{sTime:180,sHpRatio:.45,aTime:240,bTime:330},
+    rank:{sTime:450,sHpRatio:.45,aTime:570,bTime:750},
     unlock:{requiresQuest:"ice-factory"}
   }
 ];

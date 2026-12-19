@@ -6,22 +6,70 @@ import { SKILL_BY_ID, WEAPON_TYPES } from './skills';
 import { G, P, enemies } from './state';
 import { $, clamp, fmtTime } from './util';
 
-/* ================= HUD ================= */
+/* ================= HUD =================
+   血條/WE/Boss 條顯示值逐幀指數平滑去目標值（單調、唔過衝、唔回彈），
+   唔再靠 CSS transition：以前 updateHUD 每 0.12 秒先寫一次 transform，
+   加 .15 秒 transition 互相打架（新目標未到就被下一個打斷），
+   WE 持續回復同受傷時條就一格格跳。文字/罐數只喺真係變咗先寫 DOM，
+   避免每 0.12 秒重建 innerHTML 觸發重排。 */
+export var hudDisp={hp:1,we:1,boss:1,bossRef:null};
+var hudTextCache={};
+function setText(id,text){
+  if(hudTextCache[id]===text)return;
+  hudTextCache[id]=text;$(id).textContent=text;
+}
+function dampDisp(cur,target,dt){
+  var next=cur+(target-cur)*(1-Math.exp(-dt*14));
+  return Math.abs(target-next)<.0004?target:next;
+}
 export function updateHUD(force){
-  $("hpfill").style.transform="scaleX("+clamp(P.hp/P.maxHp,0,1)+")";
-  $("hpfill").className="fill"+(P.hp<=30?" low":"");
-  $("hpnum").textContent=Math.ceil(P.hp)+"/"+P.maxHp;
-  $("wefill").style.transform="scaleX("+clamp(P.we/P.maxWe,0,1)+")";
-  $("wenum").textContent=G.testMode?"∞/"+P.maxWe:Math.floor(P.we)+"/"+P.maxWe;
-  var th="";for(var i=0;i<2;i++)th+='<span class="tank'+(i<P.tanks?"":" used")+'"></span>';
-  $("tanks").innerHTML=th;
+  var low=P.hp<=30;
+  if(hudTextCache.hpLow!==low){
+    hudTextCache.hpLow=low;
+    $("hpfill").className="fill"+(low?" low":"");
+  }
+  setText("hpnum",Math.ceil(P.hp)+"/"+P.maxHp);
+  setText("wenum",G.testMode?"∞/"+P.maxWe:Math.floor(P.we)+"/"+P.maxWe);
+  if(hudTextCache.tanks!==P.tanks){
+    hudTextCache.tanks=P.tanks;
+    var th="";for(var i=0;i<2;i++)th+='<span class="tank'+(i<P.tanks?"":" used")+'"></span>';
+    $("tanks").innerHTML=th;
+  }
   renderPaletteBar();
-  if(G.mode==="lobby"){$("killNum").textContent=SAVE.clears;$("remainNum").textContent="—"}
+  if(G.mode==="lobby"){setText("killNum",String(SAVE.clears));setText("remainNum","—")}
+}
+/* 重新載入/bfcache 還原重置：條顯示值同蓄力/JA 環即時返初始，
+   唔留上次任務嘅血條位置（標題畫面 frameHUD 唔行，唔會自己回復） */
+export function resetHudDisp(){
+  hudDisp.hp=1;hudDisp.we=1;hudDisp.boss=1;hudDisp.bossRef=null;
+  $("hpfill").style.transform="scaleX(1)";
+  $("wefill").style.transform="scaleX(1)";
+  $("bossfill").style.transform="scaleX(1)";
+  $("chargeRing").style.strokeDashoffset=131.9;
+  $("jaRing").style.strokeDashoffset=188.5;
+  $("jaText").style.opacity=0;
 }
 export var hudTick=0;
 export function frameHUD(dt){
+  /* 條逐幀平滑；企定數值不變時顯示值完全靜止，唔寫 transform */
+  var hpT=clamp(P.hp/P.maxHp,0,1),weT=clamp(P.we/P.maxWe,0,1);
+  var nh=dampDisp(hudDisp.hp,hpT,dt),nw=dampDisp(hudDisp.we,weT,dt);
+  if(nh!==hudDisp.hp){hudDisp.hp=nh;$("hpfill").style.transform="scaleX("+nh+")"}
+  if(nw!==hudDisp.we){hudDisp.we=nw;$("wefill").style.transform="scaleX("+nw+")"}
+  var boss=null;
+  for(var bi=0;bi<enemies.length;bi++)
+    if(enemies[bi].alive&&enemies[bi].type==="boss"){boss=enemies[bi];break}
+  if(boss){
+    var bossT=clamp(boss.hp/boss.maxHp,0,1);
+    if(hudDisp.bossRef!==boss){hudDisp.bossRef=boss;hudDisp.boss=bossT;
+      $("bossfill").style.transform="scaleX("+bossT+")"}
+    else{
+      var nb=dampDisp(hudDisp.boss,bossT,dt);
+      if(nb!==hudDisp.boss){hudDisp.boss=nb;$("bossfill").style.transform="scaleX("+nb+")"}
+    }
+  }else hudDisp.bossRef=null;
   hudTick+=dt;
-  if(hudTick>.12){hudTick=0;$("timerNum").textContent=G.mode==="lobby"?"--:--":fmtTime(G.time);updateHUD()}
+  if(hudTick>.12){hudTick-=.12;setText("timerNum",G.mode==="lobby"?"--:--":fmtTime(G.time));updateHUD()}
   /* charge ring */
   var cr=$("chargeRing"),frac=P.charging?clamp(P.chargeT/.95,0,1):0;
   cr.style.strokeDashoffset=131.9*(1-frac);

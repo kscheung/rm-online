@@ -21,7 +21,13 @@ export function enemyShoot(e,speed,dmg,color,spread,heightOff){
 }
 export function moveEnemy(e,dx,dz,dt){
   e.x+=dx*dt;e.z+=dz*dt;
-  e.x=clamp(e.x,-ARENA+1,ARENA-1);e.z=clamp(e.z,-ARENA+1,ARENA-1);
+  /* 敵人鎖喺自己區塊（e.bounds 由 level.ts 生成時設定），
+     唔會穿閘/走去其他區卡死；冇 bounds 先用舊 arena 邊界 */
+  if(e.bounds){
+    var bp=e.bounds.clamp(e.x,e.z,1.3);e.x=bp.x;e.z=bp.z;
+  }else{
+    e.x=clamp(e.x,-ARENA+1,ARENA-1);e.z=clamp(e.z,-ARENA+1,ARENA-1);
+  }
   obstacles.forEach(function(o){
     var ddx=e.x-o.x,ddz=e.z-o.z,d=Math.hypot(ddx,ddz),min=o.r+e.r*.7;
     if(d<min&&d>.01&&e.type!=="flyer"){e.x=o.x+ddx/d*min;e.z=o.z+ddz/d*min}
@@ -152,7 +158,7 @@ export function updateBoss(e,dt,ddt,dist,toPlayer,slowF){
     moveEnemy(e,e.slideDx*19*spd,e.slideDz*19*spd,dt);
     spawnParticles(e.x,.4,e.z,4,fxC,4,.5,1.3,6,3);
     if(dist<3.4)damagePlayer(bdmg(22),e.x-e.slideDx*2,e.z-e.slideDz*2);
-    if(e.stateT<=0||Math.abs(e.x)>ARENA-2.2||Math.abs(e.z)>ARENA-2.2){
+    if(e.stateT<=0||(e.bounds&&!e.bounds.contains(e.x,e.z,.4))||(!e.bounds&&(Math.abs(e.x)>ARENA-2.2||Math.abs(e.z)>ARENA-2.2))){
       e.state="recover";e.stateT=e.enraged?.7:1.05;G.shake=Math.max(G.shake,.3);SFX.boom(false);
       spawnParticles(e.x,1,e.z,30,fxC,6,.6,1.4,8,3)}
   }
@@ -185,8 +191,9 @@ export function updateBoss(e,dt,ddt,dist,toPlayer,slowF){
     refs.torso.rotation.x=.3;e.grp.scale.y=.86;
     if(e.stateT<=0){e.state="jump";e.stateT=.78;e.grp.scale.y=1;
       e.jumpFromX=e.x;e.jumpFromZ=e.z;
-      e.jumpToX=clamp(P.x+rand(-1,1),-ARENA+3,ARENA-3);
-      e.jumpToZ=clamp(P.z+rand(-1,1),-ARENA+3,ARENA-3);
+      var jt=e.bounds?e.bounds.clamp(P.x+rand(-1,1),P.z+rand(-1,1),2.4)
+        :{x:clamp(P.x+rand(-1,1),-ARENA+3,ARENA-3),z:clamp(P.z+rand(-1,1),-ARENA+3,ARENA-3)};
+      e.jumpToX=jt.x;e.jumpToZ=jt.z;
       e.ry=Math.atan2(e.jumpToX-e.x,e.jumpToZ-e.z);
       SFX.jump();tone(180,420,.4,"sine",.12)}
   }
@@ -210,7 +217,6 @@ export function updateBoss(e,dt,ddt,dist,toPlayer,slowF){
     if(e.stateT<=0){e.state="chase";e.atkCd=e.enraged?rand(.5,1):rand(1.1,1.9)}
   }
   if(e.state!=="jump")e.y=0;
-  /* boss bar */
-  $("bossfill").style.transform="scaleX("+clamp(e.hp/e.maxHp,0,1)+")";
+  /* boss bar 由 hud.frameHUD 逐幀平滑顯示，唔喺度直接寫 transform */
 }
 

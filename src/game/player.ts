@@ -2,6 +2,7 @@
 // 由單檔 prototype 機械拆分而來，行為與原版一致；型別逐步補上。
 import * as THREE from 'three';
 import { ARENA, barrels, obstacles } from './arena';
+import { LEVEL, levelPlayerClamp } from './level';
 import { SFX } from './audio';
 import { damageBarrel, damageEnemy } from './damage';
 import { fireProjectile, lockRing, screenFlash, showJAPop, spawnArc, spawnBolt, spawnDmgNum, spawnGhost, spawnParticles, toScreen } from './fx';
@@ -347,6 +348,8 @@ export function updatePlayer(dt){
   if(G.area==="lobby"){
     P.x=clamp(P.x,-LOBBY_BOUNDS.x,LOBBY_BOUNDS.x);
     P.z=clamp(P.z,LOBBY_BOUNDS.zMin,LOBBY_BOUNDS.zMax);
+  }else if(LEVEL.active){
+    levelPlayerClamp(); /* 地圖邊界 + 未開閘封鎖 + 窄橋護欄 */
   }else{
     P.x=clamp(P.x,-ARENA+.8,ARENA-.8);P.z=clamp(P.z,-ARENA+.8,ARENA-.8);
   }

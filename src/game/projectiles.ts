@@ -4,6 +4,7 @@ import { ARENA, barrels, obstacles } from './arena';
 import { damageBarrel, damageEnemy, damagePlayer } from './damage';
 import { projectiles, spawnParticles, wavesFx } from './fx';
 import { P, enemies } from './state';
+import { LEVEL, gateBlocksProjectile, pointInLevel } from './level';
 import { clamp, lerp } from './util';
 
 /* ================= PROJECTILES / WAVES FX ================= */
@@ -18,13 +19,20 @@ export function updateProjectiles(dt){
       p.vx=lerp(p.vx,tx/tl*sp,k);p.vy=lerp(p.vy,ty/tl*sp,k);p.vz=lerp(p.vz,tz/tl*sp,k);
     }
     if(p.kind==="ice")p.vy-=2.2*dt;
+    var prevX=p.x,prevZ=p.z;
     p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;
+    /* 未開閘擋投射物，唔可以隔閘打下一區 */
+    if(gateBlocksProjectile(prevX,prevZ,p.x,p.z,p.y)){
+      spawnParticles(p.x,p.y,p.z,10,0xff6b81,4,.4,1,6,2);
+      p.alive=false;p.grp.visible=false;return}
     p.grp.position.set(p.x,p.y,p.z);
     p.grp.lookAt(p.x+p.vx,p.y+p.vy,p.z+p.vz);
     if(p.kind==="ice")p.spike.rotation.x=Math.PI/2;
     if(Math.random()<.75)spawnParticles(p.x,p.y,p.z,1,p.friendly?0x7dd7ff:0xff9db1,0.4,.28,.85,0,0);
     /* arena bounds / floor / obstacles */
-    if(p.y<.12||Math.abs(p.x)>ARENA+1.5||Math.abs(p.z)>ARENA+1.5){
+    if(p.y<.12||(LEVEL.active
+        ?(p.y<7.5&&!pointInLevel(p.x,p.z,1.2))
+        :(Math.abs(p.x)>ARENA+1.5||Math.abs(p.z)>ARENA+1.5))){
       spawnParticles(p.x,Math.max(.3,p.y),p.z,8,0xffc21e,3.5,.35,1,6,2);
       p.alive=false;p.grp.visible=false;return}
     for(var oi=0;oi<obstacles.length;oi++){var o=obstacles[oi];

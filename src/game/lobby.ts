@@ -89,6 +89,13 @@ export function teleportFxState(){
     total:lobbyAnim.teleportFx.length,
     opacities:lobbyAnim.teleportFx.map(function(m){return +m.material.opacity.toFixed(3)})};
 }
+/* 重新載入/bfcache 還原重置用：傳送特效即時熄晒，唔等 fade out */
+export function resetTeleportFx(){
+  lobbyAnim.teleportFade=0;
+  lobbyAnim.teleportFx.forEach(function(m){
+    m.visible=false;m.material.opacity=0;
+  });
+}
 export function updateLobbyFx(dt){
   if(!lobbyGroup.visible)return;
   var t=performance.now()*.001;

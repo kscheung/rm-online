@@ -45,6 +45,12 @@ addEventListener("keydown",function(e){
 });
 addEventListener("keyup",function(e){keys[e.code]=false});
 addEventListener("blur",function(){keys={};mouseDragging=false;camDragId=null});
+/* 重新載入/bfcache 還原重置：唔留㩒住嘅鍵/拖動/搖桿狀態 */
+export function resetInputState(){
+  keys={};mouseDown=false;mouseDragging=false;camDragId=null;
+  joyVec.x=0;joyVec.y=0;
+  var stick=$("joystick");if(stick)stick.style.transform="";
+}
 export var lockActive=false;
 document.addEventListener("pointerlockchange",function(){
   if(document.pointerLockElement){

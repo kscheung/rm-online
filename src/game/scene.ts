@@ -43,7 +43,7 @@ sun.position.set(28,42,18);sun.castShadow=true;
 sun.shadow.mapSize.set(2048,2048);
 sun.shadow.camera.left=-42;sun.shadow.camera.right=42;sun.shadow.camera.top=42;sun.shadow.camera.bottom=-42;
 sun.shadow.camera.far=120;sun.shadow.bias=-0.0004;
-scene.add(sun);
+scene.add(sun);scene.add(sun.target);
 export var hemi=new THREE.HemisphereLight(0xbfe6ff,0x3a5a8a,1.15);
 scene.add(hemi);
 export var rim=new THREE.DirectionalLight(0x7dd7ff,.9);rim.position.set(-24,16,-30);scene.add(rim);
@@ -59,7 +59,8 @@ export function setThemeTint(theme){
   }
 }
 
-/* flat-color sky dome + anime clouds */
+/* flat-color sky dome + anime clouds（skyGroup 跟玩家移動，長地圖唔穿出天空球） */
+export var skyGroup=new THREE.Group();scene.add(skyGroup);
 (function(){
   var c=document.createElement("canvas");c.width=16;c.height=256;var g=c.getContext("2d");
   var gr=g.createLinearGradient(0,0,0,256);
@@ -67,7 +68,7 @@ export function setThemeTint(theme){
   g.fillStyle=gr;g.fillRect(0,0,16,256);
   var tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
   var sky=new THREE.Mesh(new THREE.SphereGeometry(220,24,16),new THREE.MeshBasicMaterial({map:tex,side:THREE.BackSide,fog:false}));
-  scene.add(sky);
+  skyGroup.add(sky);
   var cloudMat=new THREE.MeshBasicMaterial({color:0xffffff,fog:false});
   for(var i=0;i<14;i++){
     var cl=new THREE.Group();var a=rand(0,Math.PI*2),r=rand(95,170);
@@ -75,7 +76,7 @@ export function setThemeTint(theme){
     var n=3+Math.floor(rand(0,3));
     for(var j=0;j<n;j++){var s=new THREE.Mesh(sph(rand(4,9),14,10),cloudMat);
       s.position.set(j*rand(4,7)-n*2.6,rand(-1,1.4),rand(-2,2));s.scale.y=.42;cl.add(s)}
-    scene.add(cl);
+    skyGroup.add(cl);
   }
 })();
 

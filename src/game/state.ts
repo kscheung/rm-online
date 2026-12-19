@@ -1,14 +1,15 @@
 // @ts-nocheck
 // 由單檔 prototype 機械拆分而來，行為與原版一致；型別逐步補上。
 import { clearBarrels, spawnBarrels } from './arena';
+import { LEVEL, beginLevel, buildLevel, clearLevel } from './level';
 import { SFX, audioInit } from './audio';
 import { applyHunterGear, buildBoss, buildFlyer, buildHeavy, buildHunter, buildMelee } from './characters';
 import { ENEMY_DEF } from './data';
 import { QUESTS, QUEST_BY_ID, questUnlocked } from './quests';
 import { clearFx, showBanner, spawnBeam, spawnParticles } from './fx';
 import { initGlbHunter, setGlbWeaponVisibility } from './glbHunter';
-import { updateHUD } from './hud';
-import { clearPickups, setLobbyVisible } from './lobby';
+import { resetHudDisp, updateHUD } from './hud';
+import { clearPickups, resetTeleportFx, setLobbyVisible } from './lobby';
 import { SAVE, currentWeaponItem, derivedStats, equippedItem, persistSave } from './save';
 import { OUTLINE_MAT, renderer, scene, setThemeTint } from './scene';
 import { $, clamp, fmtTime, rand } from './util';
@@ -28,7 +29,7 @@ export var G={
   drops:[],uiOpen:null,area:"lobby",questId:QUESTS[0].id,
   /* 任務流程：櫃台接任務（acceptedQuestId）同傳送點出發分開。
      只存記憶體、唔入 SAVE，重新整理 / 返大廳即清除，要重新接。 */
-  acceptedQuestId:null,teleporting:false,
+  acceptedQuestId:null,teleporting:false,seed:0,
   time:0,kills:0,jaCount:0,wave:0,shake:0,hitstop:0,
   spawnQueue:[],spawnTimer:0,betweenTimer:0,bossSpawned:false,endTimer:0,victory:false,
   camYaw:0,camPitch:.32,lockTarget:null,lastAttackAt:-9,dragMode:false,lastLockTry:0,
@@ -103,8 +104,10 @@ export function clearEnemies(){enemies.forEach(function(e){scene.remove(e.grp)})
    清：敵人/Boss、掉落視覺、爆桶、投射物同所有戰鬥特效（clearFx）、
    波次/計時狀態、玩家武器視覺。唔清：大廳物件、玩家本體、存檔、
    G.drops（結算畫面要顯示，startQuest/enterLobby 先清）。 */
-export function clearQuestScene(){
-  clearEnemies();clearPickups();clearBarrels();clearFx();
+export function clearQuestScene(keepLevel){
+  clearEnemies();clearPickups();clearFx();
+  /* keepLevel：startQuest 生成地圖後 resetGame 用，唔清區塊物件/爆桶 */
+  if(!keepLevel){clearBarrels();clearLevel()}
   G.spawnQueue=[];G.spawnTimer=0;G.betweenTimer=0;G.endTimer=0;
   G.bossSpawned=false;G.wave=0;G.clearT=0;G.lockTarget=null;
   G.shake=0;G.hitstop=0;
@@ -137,21 +140,6 @@ export function setAcceptedQuest(questId){
   }
   updateAcceptedQuestUI();
   return G.acceptedQuestId;
-}
-export function startWave(n){
-  var quest=currentQuest();
-  G.wave=n;
-  if(n<=quest.waves.length){
-    G.spawnQueue=quest.waves[n-1].slice();G.spawnTimer=.4;
-    showBanner("WAVE "+n,quest.waveBanners[n-1]||"敵機接近中！",false,1800);
-    $("waveLabel").textContent="WAVE "+n+" / "+quest.waves.length;
-  }else{
-    G.spawnQueue=[];G.betweenTimer=2.4;G.bossSpawned=false;
-    showBanner("⚠ WARNING ⚠",quest.boss.warningSub,true,2300);
-    SFX.warn();G.shake=Math.max(G.shake,.35);
-    $("waveLabel").textContent="BOSS BATTLE";
-    $("speedlines").style.opacity=.5;setTimeout(function(){$("speedlines").style.opacity=0},900);
-  }
 }
 /* 裝備外觀同步去戰鬥模型（同背包預覽共用 buildHunter/applyHunterGear） */
 export function refreshHeroGear(){
@@ -203,20 +191,58 @@ export function enterLobby(acceptedQuestId){
   updateAcceptedQuestUI();
   updateHUD(true);
 }
+/* 集中重置返標題初始狀態：init 同 pageshow(persisted) 共用。
+   真 reload JS 會重跑本來就乾淨；但 bfcache / 預覽面板還原舊頁
+   嗰陣 JS 唔重跑，成個任務狀態（HUD/小地圖/已接/測試模式/場景）
+   會原封不動返嚟，所以還原嗰刻要主動全清。
+   只清任務/畫面狀態，唔郁 SAVE（背包/裝備/解鎖保留）。 */
+export function resetToTitle(){
+  G.mode="title";G.area="lobby";G.uiOpen=null;G.questId=QUESTS[0].id;
+  G.acceptedQuestId=null;G.teleporting=false;G.seed=0;G.drops=[];
+  G.time=0;G.kills=0;G.jaCount=0;G.wave=0;G.shake=0;G.hitstop=0;
+  G.spawnQueue=[];G.spawnTimer=0;G.betweenTimer=0;G.bossSpawned=false;
+  G.endTimer=0;G.victory=false;G.camYaw=0;G.camPitch=.32;G.lockTarget=null;
+  G.dragMode=false;G.testMode=false;G.slowMotion=false;
+  clearQuestScene();spawnBarrels(); /* 標題背景 arena 預設四桶，同初載一致 */
+  setThemeTint(null);setLobbyVisible(false);resetTeleportFx();
+  P.x=0;P.y=0;P.z=6;P.vx=P.vy=P.vz=0;P.ry=Math.PI;P.tanks=2;
+  P.grounded=true;P.dashT=0;P.dashCd=0;P.airDashed=false;P.iframes=0;
+  P.hurtT=0;P.charging=false;P.chargeT=0;P.chargeLv=0;P.chargePinged=0;
+  P.saberStage=0;P.saberT=0;P.saberCd=0;P.attackAnimT=0;P.dead=false;P.healT=0;
+  hero.grp.visible=true;hero.grp.rotation.set(0,P.ry,0);
+  hero.grp.position.set(P.x,0,P.z);
+  applyEquipment(true); /* 跟存檔裝備計上限，HP/WE 滿 */
+  document.body.classList.remove("playing","lobby","test-mode");
+  if(document.pointerLockElement)document.exitPointerLock();
+  $("titleScr").classList.remove("hidden");
+  ["hud","endScr","pauseScr","questScr","loadoutScr","bossbar",
+   "objective","seedLabel","minimap","acceptedQuest","interactPrompt",
+   "tInteract","camHint","lockmark"].forEach(function(id){
+    $(id).classList.add("hidden")});
+  $("objective").textContent="";$("seedLabel").textContent="";
+  var map=$("minimap"),mctx=map.getContext&&map.getContext("2d");
+  if(mctx)mctx.clearRect(0,0,map.width,map.height);
+  $("waveLabel").textContent="探索中";
+  $("remainLabel").textContent="殘敵";$("killLabel").textContent="擊破";
+  $("remainNum").textContent="0";$("killNum").textContent="0";
+  $("timerNum").textContent="00:00";
+  var err=$("errbox");err.style.display="none";err.textContent="";
+  updateTestModeUI();updateAcceptedQuestUI();resetHudDisp();updateHUD(true);
+}
 export function resetGame(){
-  clearQuestScene();
-  P.x=0;P.y=0;P.z=15;P.vx=P.vy=P.vz=0;P.ry=Math.PI;P.tanks=2;applyEquipment(true);
+  clearQuestScene(true);
+  P.x=LEVEL.spawn.x;P.y=0;P.z=LEVEL.spawn.z;P.vx=P.vy=P.vz=0;P.ry=Math.PI;P.tanks=2;applyEquipment(true);
   P.charging=false;P.chargeT=0;P.saberStage=0;P.saberCd=0;P.dashCd=0;P.iframes=0;P.dead=false;P.hurtT=0;
   G.time=0;G.kills=0;G.jaCount=0;G.shake=0;G.hitstop=0;G.lastAttackAt=-9;G.bossSpawned=false;
   G.camYaw=0;G.camPitch=.3;
   hero.grp.visible=true;hero.grp.rotation.set(0,P.ry,0);
-  spawnBarrels();
+  hero.grp.position.set(P.x,0,P.z);
   $("bossbar").classList.add("hidden");
   updateHUD(true);
 }
 /* startQuest(questId)：真正開始任務，只應由大廳傳送點出發時叫
    （櫃台只接任務，唔直接出擊）。未解鎖任務入唔到。 */
-export function startQuest(questId){
+export function startQuest(questId,seed){
   if(typeof questId==="string"&&QUEST_BY_ID[questId]){
     if(!questUnlocked(QUEST_BY_ID[questId],SAVE.questClears))return false;
     G.questId=questId;
@@ -225,6 +251,10 @@ export function startQuest(questId){
   G.acceptedQuestId=null;G.teleporting=false;updateAcceptedQuestUI();
   setThemeTint(currentQuest().map.theme);
   G.drops=[];SAVE.quests++;persistSave();
+  /* 模組區塊地圖：種子決定中段組合（唔傳 seed 就隨機抽一個，
+     顯示喺 HUD 細字同結算，同一任務每次組合少少唔同） */
+  G.seed=(typeof seed==="number"?seed:Math.floor(Math.random()*900000)+100000)>>>0;
+  buildLevel(currentQuest(),G.seed);
   resetGame();
   G.mode="playing";document.body.classList.add("playing");document.body.classList.remove("lobby");
   $("remainLabel").textContent="殘敵";$("killLabel").textContent="擊破";
@@ -240,7 +270,7 @@ export function startQuest(questId){
     "<b>左鍵</b> 普攻（手炮長按蓄力 / 光劍三段）・ <b>Tab/Z/滾輪</b> 切換武器 palette<br>"+
     "<b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> 備用能源罐<br>"+
     "<b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3</div>";
-  startWave(1);
+  beginLevel();
   lockPointer();
   return true;
 }
@@ -283,7 +313,8 @@ export function resumeGame(){
 }
 export function endGame(victory){
   /* 結算畫面背後唔好留關卡殘留（爆桶/掉落寶石/衝擊波/敵人…）；
-     G.drops 同統計數字保留俾結算顯示 */
+     G.drops 同統計數字保留俾結算顯示。種子/組合清場前先記低。 */
+  var seedText="地圖種子 SEED "+G.seed;
   clearQuestScene();
   G.mode="over";G.victory=victory;document.body.classList.remove("playing");showCamHint(false);
   if(document.pointerLockElement)document.exitPointerLock();
@@ -292,6 +323,8 @@ export function endGame(victory){
   var quest=currentQuest(),rk=quest.rank;
   $("endSub").textContent=victory?quest.boss.clearSub:"裝甲損毀嚴重，緊急傳送回總部。已取得嘅掉落物保留，返大廳整理再挑戰！";
   $("stTime").textContent=fmtTime(G.time);
+  var seedEl=$("endSeed");
+  if(seedEl)seedEl.textContent=seedText;
   $("stKills").textContent=G.kills;
   $("stJA").textContent=G.jaCount;
   var rank=!victory?"—":G.time<rk.sTime&&P.hp>P.maxHp*rk.sHpRatio?"S":G.time<rk.aTime?"A":G.time<rk.bTime?"B":"C";

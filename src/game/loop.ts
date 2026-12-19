@@ -6,14 +6,15 @@ import { updateEnemy } from './enemies';
 import { arcs, beams, bolts, dmgNums, ghosts, lockRing, parts, projectiles, showBanner, spawnDmgNum, telegraph, updateArcs, updateBeams, updateBolts, updateDmgNums, updateGhosts, updateParticles, wavesFx } from './fx';
 import { barrels } from './arena';
 import { pickups } from './lobby';
-import { frameHUD, updateHUD } from './hud';
+import { frameHUD, hudDisp, updateHUD } from './hud';
 import { glbInfo, isGlbActive } from './glbHunter';
-import { updateKeyboardCamera } from './input';
+import { resetInputState, updateKeyboardCamera } from './input';
 import { FACILITIES, LOBBY_BOUNDS, LOBBY_WALL_BOXES, STATIONS, acceptQuest, bindLobbyUI, cancelAcceptedQuest, departFromTeleporter, lobbyColliders, lobbyFadeables, lobbyGroup, openLoadout, openQuestPanel, renderLoadout, tryInteract, updateInteract, teleportFxState, updateLobbyFx, updatePickups } from './lobby';
 import { animateHero, updateLock, updatePlayer } from './player';
 import { updateProjectiles, updateShockwaves } from './projectiles';
-import { camera, renderer, scene } from './scene';
-import { G, P, TEST_SLOW_SCALE, acceptedQuest, applyEquipment, currentQuest, endGame, enemies, enterLobby, hero, pruneEnemies, setAcceptedQuest, setSlowMotion, setTestMode, spawnEnemy, startQuest, startWave, testTimeScale, toggleSlowMotion, toggleTestMode } from './state';
+import { camera, renderer, scene, skyGroup, sun } from './scene';
+import { LEVEL, SECTION_DEFS, drawLevelMap, levelInfo, levelSequenceForSeed, mapStats, planLevel, setLevelShowAll, updateLevel } from './level';
+import { G, P, TEST_SLOW_SCALE, acceptedQuest, applyEquipment, currentQuest, endGame, enemies, enterLobby, hero, pruneEnemies, resetToTitle, setAcceptedQuest, setSlowMotion, setTestMode, spawnEnemy, startQuest, testTimeScale, toggleSlowMotion, toggleTestMode } from './state';
 import { EQUIPMENT_CATALOG } from './equipment';
 import { SKILL_CATALOG } from './skills';
 import { QUESTS } from './quests';
@@ -64,10 +65,18 @@ function rayCyl(ox,oy,oz,dx,dy,dz,cx,cz,r,h){
 export function camWallDist(ox,oy,oz,dx,dy,dz){
   var best=Infinity,m=CAM_MARGIN;
   /* arena 四面牆（牆身中心 ±(ARENA+1)，厚 1.2，高 7.55 連頂飾） */
-  var W=ARENA+1,L=ARENA+3;
-  var walls=[
-    [-L,-m,-W-.6-m, L,7.55+m,-W+.6+m],[ -L,-m,W-.6-m, L,7.55+m,W+.6+m],
-    [-W-.6-m,-m,-L, -W+.6+m,7.55+m,L],[W-.6-m,-m,-L, W+.6+m,7.55+m,L]];
+  var walls;
+  if(LEVEL.active){
+    /* 區塊關卡周邊牆：跟 footprint 形狀嘅逐段牆盒（閘/障礙行淡出） */
+    walls=LEVEL.wallBoxes.map(function(b){
+      return [b[0]-m,b[1]-m,b[2]-m,b[3]+m,b[4]+m,b[5]+m];
+    });
+  }else{
+    var W=ARENA+1,L=ARENA+3;
+    walls=[
+      [-L,-m,-W-.6-m, L,7.55+m,-W+.6+m],[ -L,-m,W-.6-m, L,7.55+m,W+.6+m],
+      [-W-.6-m,-m,-L, -W+.6+m,7.55+m,L],[W-.6-m,-m,-L, W+.6+m,7.55+m,L]];
+  }
   for(var i=0;i<walls.length;i++){
     var t=rayAABB(ox,oy,oz,dx,dy,dz,walls[i]);
     if(t>=0&&t<best)best=t;
@@ -207,6 +216,7 @@ export function fadeState(){
   }).filter(function(x){return x.amt>0.001});
 }
 export function updateCamera(dt){
+  if(G.freezeCam)return; /* 測試截圖用：凍結鏡頭俾 headless 俯瞰全圖 */
   if(G.mode==="title"){
     var a=performance.now()*.00016;
     hero.grp.position.set(0,0,6);hero.grp.rotation.y=Math.PI+Math.sin(a*2)*.25;
@@ -221,7 +231,10 @@ export function updateCamera(dt){
   var tx=P.x+Math.sin(G.camYaw)*dist*cp;
   var tz=P.z+Math.cos(G.camYaw)*dist*cp;
   var ty=P.y+2.1+sp*dist;
-  tx=clamp(tx,-ARENA-7,ARENA+7);tz=clamp(tz,-ARENA-7,ARENA+7);ty=Math.max(ty,.7);
+  if(LEVEL.active){tx=clamp(tx,LEVEL.xMin-7,LEVEL.xMax+7);
+    tz=clamp(tz,LEVEL.zMin-7,LEVEL.zMax+7)}
+  else{tx=clamp(tx,-ARENA-7,ARENA+7);tz=clamp(tz,-ARENA-7,ARENA+7)}
+  ty=Math.max(ty,.7);
   /* 貼牆時淨係拉近會近到角色填滿畫面（邊沿同牆得 ~0.9 空間），
      所以障礙太近時將鏡頭方向抬高/側滑，保住最少觀看距離。
      瞄準用 camYaw/camPitch 計，唔受鏡頭位置影響。 */
@@ -276,48 +289,6 @@ export function updateCamera(dt){
   /* 中間障礙物擋視線就淡出，鏡頭位置唔為佢哋郁 */
   updateOcclusionFade(dt);
 }
-export function spawnPosAway(){
-  for(var i=0;i<12;i++){
-    var a=rand(0,Math.PI*2),r=rand(13,23);
-    var x=clamp(P.x+Math.cos(a)*r,-ARENA+3,ARENA-3);
-    var z=clamp(P.z+Math.sin(a)*r,-ARENA+3,ARENA-3);
-    if(Math.hypot(x-P.x,z-P.z)>10)return{x:x,z:z};
-  }
-  return{x:0,z:-18};
-}
-export function updateWaves(dt){
-  if(G.spawnQueue.length){
-    G.spawnTimer-=dt;
-    if(G.spawnTimer<=0){G.spawnTimer=.85;
-      var type=G.spawnQueue.shift(),pos=spawnPosAway();
-      spawnEnemy(type,pos.x,pos.z);updateHUD()}
-    return;
-  }
-  var alive=enemies.some(function(e){return e.alive});
-  var quest=currentQuest(),bossWave=quest.waves.length+1;
-  if(G.wave===bossWave&&!G.bossSpawned){
-    G.betweenTimer-=dt;
-    if(G.betweenTimer<=0){
-      G.bossSpawned=true;
-      var boss=spawnEnemy(quest.boss.type,0,-17);boss.ry=0;
-      $("bossbar").classList.remove("hidden");
-      showBanner(quest.boss.name,quest.boss.sub,true,2100);
-      G.shake=Math.max(G.shake,.45);SFX.boom(false);
-      updateHUD();
-    }
-    return;
-  }
-  if(!alive&&G.mode==="playing"&&G.wave>=1&&G.wave<bossWave){
-    G.clearT=(G.clearT||0)+dt;
-    if(G.clearT>1.7){
-      G.clearT=0;
-      P.hp=clamp(P.hp+18,0,P.maxHp);P.we=P.maxWe;
-      spawnDmgNum(P.x,P.y+3,P.z,"HP +18 回復","ice",20);SFX.heal();
-      spawnBarrels();
-      startWave(G.wave+1);updateHUD(true);
-    }
-  }else G.clearT=0;
-}
 export var lastT=performance.now();
 export function loop(now){
   requestAnimationFrame(loop);
@@ -337,7 +308,7 @@ export function loop(now){
       pruneEnemies();
       updateProjectiles(dt);
       updateShockwaves(dt);
-      updateWaves(dt);
+      updateLevel(dt);
       updateLock();
       frameHUD(dt);
     }else if(G.mode==="lobby"){
@@ -358,6 +329,9 @@ export function loop(now){
     updateParticles(dt);updateGhosts(dt);updateArcs(dt);updateBolts(dt);updateBeams(dt);
     updateDmgNums(dt);
     updateCamera(rawDt);
+    /* 長地圖：太陽陰影範圍同天空球跟玩家，唔好行出影/天空外 */
+    sun.position.set(P.x+28,42,P.z+18);sun.target.position.set(P.x,0,P.z);
+    skyGroup.position.set(P.x,0,P.z);
     renderer.render(scene,camera);
   }catch(err){
     var b=$("errbox");b.style.display="block";b.textContent="Error: "+(err&&err.message||err);
@@ -365,12 +339,24 @@ export function loop(now){
   }
 }
 
+/* 遮擋淡出即時回復不透明（bfcache 還原重置用） */
+function resetOcclusionFade(){
+  fadeEntries().concat(lobbyFadeables).forEach(function(e){
+    if((e.grp.userData._fadeAmt||0)>0){e.grp.userData._fadeAmt=0;applyFade(e.grp,0)}
+  });
+}
 export function initGame(){
   bindLobbyUI();
-  spawnBarrels();
-  hero.grp.position.set(0,0,6);
+  resetToTitle(); /* 初載同還原共用同一套乾淨初始狀態 */
   camera.position.set(6,3,13);
-  updateHUD(true);
+  /* bfcache / 預覽面板還原舊頁：JS 唔重跑，任務狀態會原封不動
+     返嚟（任務中途「重新載入」仲見到上次狀態就係呢條路）。
+     persisted=true 即係還原，嗰刻全清返標題；存檔保留。 */
+  addEventListener("pageshow",function(e){
+    if(!e.persisted)return;
+    resetInputState();resetOcclusionFade();resetToTitle();
+    camera.position.set(6,3,13);lastT=performance.now();
+  });
   requestAnimationFrame(loop);
 }
 
@@ -381,7 +367,7 @@ window.__RM_TEST__={G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_
   trySwitchPalette:trySwitchPalette,trySkill:trySkill,useSubpalette:useSubpalette,
   setPaletteWeapon:setPaletteWeapon,setPaletteSkill:setPaletteSkill,
   setSubpalette:setSubpalette,skillUnlocked:skillUnlocked,
-  enterLobby:enterLobby,startQuest:startQuest,currentQuest:currentQuest,
+  enterLobby:enterLobby,startQuest:startQuest,resetToTitle:resetToTitle,currentQuest:currentQuest,
   acceptedQuest:acceptedQuest,setAcceptedQuest:setAcceptedQuest,
   acceptQuest:acceptQuest,cancelAcceptedQuest:cancelAcceptedQuest,
   departFromTeleporter:departFromTeleporter,tryInteract:tryInteract,
@@ -400,4 +386,8 @@ window.__RM_TEST__={G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_
   fx:{projectiles:projectiles,wavesFx:wavesFx,arcs:arcs,bolts:bolts,beams:beams,
     ghosts:ghosts,parts:parts,dmgNums:dmgNums,telegraph:telegraph,lockRing:lockRing},
   barrels:function(){return barrels},pickups:function(){return pickups},
-  enemies:function(){return enemies}};
+  enemies:function(){return enemies},
+  hud:{frameHUD:frameHUD,disp:hudDisp,drawLevelMap:drawLevelMap,mapStats:mapStats},
+  level:{LEVEL:LEVEL,info:levelInfo,defs:SECTION_DEFS,
+    sequenceForSeed:levelSequenceForSeed,planForSeed:planLevel,setShowAll:setLevelShowAll,
+    update:updateLevel}};

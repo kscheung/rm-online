@@ -22,9 +22,13 @@
   </div></div>
 
   <div id="mission" class="panel"><div>
-    <div class="wave" id="waveLabel">WAVE 1 / 3</div>
+    <div class="wave" id="waveLabel">探索中</div>
     <div class="sub"><span id="remainLabel">殘敵</span> <b id="remainNum">0</b> ・ <span id="killLabel">擊破</span> <span id="killNum">0</span> ・ <span id="timerNum">00:00</span></div>
   </div></div>
+
+  <div id="objective" class="panel hidden"></div>
+  <div id="seedLabel" class="hidden"></div>
+  <canvas id="minimap" class="hidden" width="168" height="168" aria-label="已探索區域小地圖"></canvas>
 
   <div id="bossbar" class="panel hidden"><div>
     <div class="bname">暴走機械體 ROGUE UNIT <span id="bossName">「冰原企鵝・GLACIER PENGUIN」</span></div>
@@ -55,7 +59,7 @@
   </div>
   <div id="jaText">精準!</div>
   <div id="lockmark" class="hidden"><div id="lockhp"><div id="lockhpfill"></div></div><div class="diamond"></div></div>
-  <div id="banner"><div class="big" id="bannerBig">WAVE 1</div><div class="small" id="bannerSmall">MISSION START</div></div>
+  <div id="banner"><div class="big" id="bannerBig">MISSION START</div><div class="small" id="bannerSmall">MISSION START</div></div>
   <div id="japop">精準連擊 TIMING HIT!!</div>
   <div id="dmgLayer"></div>
 
@@ -88,7 +92,7 @@
     <div class="kicker">MECHA HUNTERS ・ 緊急任務</div>
     <h1>冰原工廠<br><span class="y">討伐作戰</span></h1>
     <div class="sub">大廳接任務、傳送出發嘅任務副本式單人戰鬥 Prototype。<br>
-    先入獵人總部大廳櫃台接任務，再去傳送點出發，清除 <b style="color:#ffd83d">3 波</b> 感染機械體，討伐大型暴走機械體「冰原企鵝」，掉裝備同技能返大廳換裝、配 palette 再出擊！</div>
+    先入獵人總部大廳櫃台接任務，再去傳送點出發，探索 <b style="color:#ffd83d">7 個區域</b>（每次組合唔同），逐區清除感染機械體開閘，最後討伐大型暴走機械體「冰原企鵝」，掉裝備同技能返大廳換裝、配 palette 再出擊！</div>
     <div class="controls">
       <div><span>移動 / 鏡頭</span><b>WASD + 拖動滑鼠 / Q·E</b></div>
       <div><span>普通攻擊（手炮長按蓄力 / 光劍三段）</span><b>左鍵</b></div>
@@ -130,6 +134,7 @@
     <div class="lo-sec" style="margin-top:14px">🎁 本次掉落 DROPS</div>
     <div id="dropList"></div>
     <div class="fineprint" id="rankFormula"></div>
+    <div class="fineprint" id="endSeed"></div>
     <button class="bigbtn" id="endLobbyBtn">🏠 返大廳換裝</button>
     <button class="ghostbtn" id="againBtn">↻ 返大廳再接同一任務</button>
   </div>

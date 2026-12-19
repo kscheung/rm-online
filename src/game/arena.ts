@@ -101,9 +101,18 @@ export var barrels=[];
 export function clearBarrels(){
   barrels.forEach(function(b){scene.remove(b.grp);b.alive=false});barrels=[];
 }
-export function spawnBarrels(){
+/* 關卡區塊系統會暫時接管 obstacles（level.ts buildLevel 清空再填
+   區塊障礙）；返大廳/標題畫面要還原 arena 原本嗰份。 */
+var ARENA_OBSTACLES=obstacles.slice();
+export function resetArenaObstacles(){
+  obstacles.length=0;
+  ARENA_OBSTACLES.forEach(function(o){obstacles.push(o)});
+}
+/* positions 省略 = arena 預設四桶；關卡傳入各區塊爆桶位置 */
+export function spawnBarrels(positions){
   barrels.forEach(function(b){scene.remove(b.grp)});barrels=[];
-  [[-6,-15],[17,2],[-18,-2],[6,13]].forEach(function(p){
+  (positions||[[-6,-15],[17,2],[-18,-2],[6,13]]).forEach(function(p){
+    if(p.x!=null)p=[p.x,p.z];
     var grp=new THREE.Group();grp.position.set(p[0],0,p[1]);scene.add(grp);
     part(grp,cyl(.75,.75,1.9,14),0xf0442e,0,.95,0);
     part(grp,cyl(.8,.8,.28,14),0xffd83d,0,1.35,0);
