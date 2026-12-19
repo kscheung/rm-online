@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { buildBuster, buildSaberHilt } from './characters';
-import { OUTLINE_MAT, box, cone, gradientMap, sph, toon } from './scene';
+import { OUTLINE_MAT, box, cone, cyl, gradientMap, sph, toon } from './scene';
 
 /* 程序 Hunter 實測高約 3.57（含頭冠，盔頂約 3.34）；GLB（Y Bot
    約 1.8m）縮放到呢個高度，先至同鏡頭/斬弧/炮口高度對得返，
@@ -188,13 +188,14 @@ function toonify(root) {
   meshes.forEach(function (mesh) {
     var mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     var toonMats = mats.map(function (m) {
-      /* 素體染色（原創 Hunter 配色，深藍+白，近程序版）：
-         Y Bot 兩件 skinned mesh 無貼圖——Alpha_Surface 身體外殼
-         染深藍、Alpha_Joints 關節球染白。有貼圖嘅模型唔染，
-         免得 color 乘 map 變色；非 skinned（武器等）唔郁。 */
+      /* 素體染色（簡樸原始裝備配色）：Y Bot 兩件 skinned mesh
+         無貼圖——Alpha_Surface 染淺青（四肢/腰腹露出來嘅素體）、
+         Alpha_Joints 關節球染深色（膝/肘黑關節）。深藍裝甲件
+         由 buildBaseArmor 掛骨包住頭/胸/肩/前臂/骨盆/脛。
+         有貼圖嘅模型唔染，免得 color 乘 map 變色。 */
       var dye = null;
       if (mesh.isSkinnedMesh && !(m && m.map))
-        dye = /joint/i.test(mesh.name || '') ? 0xeaf4ff : 0x1450b4;
+        dye = /joint/i.test(mesh.name || '') ? 0x1a2438 : 0x63c7dd;
       var t = new THREE.MeshToonMaterial({
         color: dye != null ? new THREE.Color(dye)
           : m && m.color ? m.color.clone() : new THREE.Color(0xffffff),
@@ -234,7 +235,7 @@ function toonify(root) {
    Mixamo 揮劍/射擊 clip 都係右手持械，所以 GLB 版手炮同光劍
    都掛右手、跟 palette 顯示其中一件（程序版係雙手各一，唔郁）。
    方向：rest pose 量度前臂方向（肘->腕）做武器 +Z（炮管/劍刃），
-   世界 up 正交化做 +Y（炮頂鰭向上）；唔靠估骨嘅本地軸，
+   世界 up 正交化做 +Y（炮身頂部向上）；唔靠估骨嘅本地軸，
    邊個角色/邊種 export 都對得返。武器世界尺寸保持程序版大小
    （除返骨嘅世界 scale）。 */
 function attachWeapon(hand, fore, built, name, forwardOffset, sizeScale) {
@@ -266,10 +267,11 @@ function attachWeapons(root) {
   if (!hand || !fore) return null;
   root.updateMatrixWorld(true);
   var buster = buildBuster();
-  /* 手炮按程序版尺寸砌（炮身直徑 .66），喺 3.25 高素體身上偏大，
-     縮到 .68（直徑約 .45）；炮口方向/蓄力姿勢/判定唔變，
+  /* 手炮按程序版尺寸砌（炮身直徑 .78），喺 3.25 高素體身上偏大，
+     縮到 .68（直徑約 .48）；沿前臂推前 .05，袖口包住手腕後段，
+     免手指尖伸入炮筒俾人喺炮口望到；炮口方向/蓄力姿勢唔變，
      muzzle 跟住縮，蓄力球一齊細返。 */
-  attachWeapon(hand, fore, buster, 'glbBuster', -.07, .68);
+  attachWeapon(hand, fore, buster, 'glbBuster', .05, .68);
   var saber = buildSaberHilt();
   attachWeapon(hand, fore, saber, 'glbSaber', .02);
   saber.refs.blade.name = 'glbBlade';
@@ -310,7 +312,7 @@ function gearPiece(parent, geo, mat, x, y, z, rx, ry, rz, olScale) {
   parent.add(m);
   return m;
 }
-function attachOverlay(wrapRoot, bone, grp, name, offset) {
+function attachOverlay(wrapRoot, bone, grp, name, offset, always) {
   if (!bone) return null;
   wrapRoot.updateMatrixWorld(true);
   var wrapQ = new THREE.Quaternion(); wrapRoot.getWorldQuaternion(wrapQ);
@@ -322,10 +324,98 @@ function attachOverlay(wrapRoot, bone, grp, name, offset) {
   grp.quaternion.copy(boneQ.clone().invert().multiply(wrapQ));
   grp.position.copy(offset.clone().applyQuaternion(wrapQ)
     .applyQuaternion(boneQ.clone().invert()).multiplyScalar(1 / s));
-  grp.visible = false; /* 預設隱藏，applyHunterGear 按裝備開關 */
+  grp.visible = !!always; /* 裝備 overlay 預設隱藏俾 applyHunterGear 開關；基礎裝甲常駐 */
   bone.add(grp);
   return grp;
 }
+
+/* ---------- 基礎裝甲（原始裝備，簡樸款，常駐） ----------
+   照參考圖砌：淺青素體四肢/腰腹（toonify 染色）、深藍頭盔
+   （淺青中線、紅額晶、耳側紅圓、面部留空俾膚色面+眼）、
+   深藍圓肩甲、胸甲連淺藍胸片、深藍前臂筒+白手套、
+   深藍骨盆甲、特大深藍脛甲靴（喇叭形 lathe + 圓鞋頭）。
+   全部掛對應 Mixamo 骨跟動作；尺寸按 rest pose 骨位量度
+   （角色高 3.25：頭骨 y2.89、肩 x±.34、肘 ±.83、腕 ±1.33、
+   膝 y.95、踝 y.19）。鞋底喺踝下 .19，idle 釘腳時啱啱貼地。
+   換裝分別：呢套係基礎外觀常駐；裝備 overlay（buildGearOverlays）
+   係疊喺上面嘅 accent 件，跟 catalog color 染色+開關，
+   換邊件就邊度多咗件有色部件，背包預覽 clone 一齊跟。 */
+var ARMOR_BLUE = 0x1256c9, ARMOR_DARK = 0x0e439e, BODY_CYAN = 0x63c7dd;
+function buildBaseArmor(root) {
+  var blue = toon(ARMOR_BLUE), dark = toon(ARMOR_DARK);
+  var cyan = toon(0x7fe3f2), plate = toon(0x8ecdf0);
+  var skin = toon(0xf2c49b), white = toon(0xf4f8ff);
+  var red = toon(0xe02030, 0x550008), joint = toon(0x1a2438);
+  function scaled(mesh, x, y, z) { mesh.scale.set(x, y, z); return mesh; }
+  /* 頭盔 -> Head：盔殼包頂/後/側，膚色面喺前下方露出 */
+  var hg = new THREE.Group();
+  scaled(gearPiece(hg, sph(.35, 24, 18), blue, 0, .14, -.05), 1, 1.08, 1.02);
+  scaled(gearPiece(hg, sph(.265, 22, 16), skin, 0, .01, .10), .92, 1.12, .95);
+  [-1, 1].forEach(function (w) {
+    scaled(gearPiece(hg, sph(.16, 14, 10), cyan, .26 * w, -.03, .06), .55, 1.1, .9); /* 頰甲 */
+    gearPiece(hg, box(.045, .11, .03), joint, .10 * w, .06, .335);                    /* 眼 */
+    gearPiece(hg, cyl(.11, .11, .08, 16), joint, .34 * w, .06, -.02, 0, 0, Math.PI / 2); /* 耳罩 */
+    gearPiece(hg, cyl(.055, .055, .095, 12), red, .345 * w, .06, -.02, 0, 0, Math.PI / 2); /* 耳側紅圓 */
+  });
+  gearPiece(hg, box(.07, .02, .02), toon(0x9a5b3c), 0, -.13, .34);                     /* 嘴 */
+  gearPiece(hg, box(.15, .07, .58), cyan, 0, .46, -.04, .12, 0, 0);                    /* 盔頂中線 */
+  gearPiece(hg, box(.15, .28, .06), cyan, 0, .36, .27, -.18, 0, 0);                   /* 額前中線 */
+  scaled(gearPiece(hg, sph(.09, 14, 10), red, 0, .34, .32), .8, 1.25, .5);             /* 紅額晶 */
+  attachOverlay(root, findBone(root, 'mixamorigHead'), hg,
+    'glbBaseHead', new THREE.Vector3(0, 0, 0), true);
+  /* 胸甲 -> Spine2：圓潤主體 + 淺藍胸片 + 深色領口 */
+  var bg = new THREE.Group();
+  scaled(gearPiece(bg, sph(.5, 24, 18), blue, 0, -.02, 0), 1.02, .76, .60);
+  [-1, 1].forEach(function (w) {
+    gearPiece(bg, box(.36, .36, .12), plate, .16 * w, -.03, .27, -.08, w * .14, 0);    /* 淺藍胸片 */
+  });
+  gearPiece(bg, box(.50, .08, .10), dark, 0, -.24, .24);
+  gearPiece(bg, cyl(.24, .29, .15, 18), joint, 0, .34, 0);                             /* 領口 */
+  attachOverlay(root,
+    findBone(root, 'mixamorigSpine2') || findBone(root, 'mixamorigSpine1'), bg,
+    'glbBaseBody', new THREE.Vector3(0, 0, 0), true);
+  /* 骨盆甲 -> Hips */
+  var pg = new THREE.Group();
+  scaled(gearPiece(pg, sph(.42, 22, 16), blue, 0, -.04, 0), .98, .68, .68);
+  scaled(gearPiece(pg, cyl(.36, .38, .13, 20), dark, 0, .16, 0), 1, 1, .78);
+  gearPiece(pg, box(.24, .28, .10), blue, 0, -.10, .25, .15, 0, 0);
+  attachOverlay(root, findBone(root, 'mixamorigHips'), pg,
+    'glbBasePelvis', new THREE.Vector3(0, 0, 0), true);
+  /* 左右肢：圓肩甲 -> Arm、前臂筒 -> ForeArm、白手套 -> Hand、
+     脛甲靴 -> Leg、鞋 -> Foot。side +1 = 角色左（+X） */
+  [['L', 1, 'Left'], ['R', -1, 'Right']].forEach(function (cfg) {
+    var s = cfg[0], side = cfg[1], boneSide = cfg[2];
+    var sh = new THREE.Group();
+    scaled(gearPiece(sh, sph(.315, 22, 16), blue, .07 * side, .07, 0), 1, .92, 1);
+    attachOverlay(root, findBone(root, 'mixamorig' + boneSide + 'Arm'), sh,
+      'glbBaseShoulder' + s, new THREE.Vector3(0, 0, 0), true);
+    var fa = new THREE.Group();
+    gearPiece(fa, cyl(.20, .235, .48, 20), blue, .25 * side, 0, 0, 0, 0, -side * Math.PI / 2);
+    gearPiece(fa, new THREE.TorusGeometry(.20, .035, 10, 24), dark,
+      .46 * side, 0, 0, 0, Math.PI / 2, 0);                                            /* 腕口環 */
+    attachOverlay(root, findBone(root, 'mixamorig' + boneSide + 'ForeArm'), fa,
+      'glbBaseFore' + s, new THREE.Vector3(0, 0, 0), true);
+    var hd = new THREE.Group();
+    scaled(gearPiece(hd, sph(.175, 16, 12), white, .12 * side, 0, 0), 1.3, 1.05, 1.1);
+    gearPiece(hd, sph(.07, 10, 8), white, .05 * side, -.05, .12);                      /* 拇指 */
+    attachOverlay(root, findBone(root, 'mixamorig' + boneSide + 'Hand'), hd,
+      'glbBaseHand' + s, new THREE.Vector3(0, 0, 0), true);
+    var shin = new THREE.Group();
+    var profile = [[.24, -.82], [.265, -.72], [.25, -.50], [.215, -.28], [.185, -.08], [.175, .02]]
+      .map(function (q) { return new THREE.Vector2(q[0], q[1]); });
+    scaled(gearPiece(shin, new THREE.LatheGeometry(profile, 28), blue, 0, 0, 0), .88, 1, 1.12);
+    gearPiece(shin, box(.20, .52, .03), dark, 0, -.42, .235, .06, 0, 0);               /* 靴面前板 */
+    scaled(gearPiece(shin, sph(.17, 16, 12), joint, 0, -.02, .10), 1, .9, .7);         /* 膝關節 */
+    attachOverlay(root, findBone(root, 'mixamorig' + boneSide + 'Leg'), shin,
+      'glbBaseShin' + s, new THREE.Vector3(0, 0, 0), true);
+    var ft = new THREE.Group();
+    scaled(gearPiece(ft, sph(.25, 20, 14), blue, 0, -.06, .10), .88, .58, 1.55);       /* 圓鞋頭 */
+    gearPiece(ft, box(.40, .07, .72), dark, 0, -.155, .12);                            /* 鞋底貼地 */
+    attachOverlay(root, findBone(root, 'mixamorig' + boneSide + 'Foot'), ft,
+      'glbBaseFoot' + s, new THREE.Vector3(0, 0, 0), true);
+  });
+}
+
 function buildGearOverlays(root) {
   var gear = {}, gearMats = {};
   function mat(key, color) { var m = toon(color); gearMats[key] = m; return m; }
@@ -333,15 +423,15 @@ function buildGearOverlays(root) {
   var hm = mat('head', 0x8fe8ff);
   var hg = new THREE.Group();
   [-1, 1].forEach(function (w) {
-    gearPiece(hg, cone(.09, .55, 6), hm, .33 * w, .30, -.04, 0, 0, -w * .8, 1.08);
+    gearPiece(hg, cone(.09, .55, 6), hm, .38 * w, .34, -.04, 0, 0, -w * .8, 1.08);
   });
-  gearPiece(hg, new THREE.OctahedronGeometry(.15), hm, 0, .20, .27);
+  gearPiece(hg, new THREE.OctahedronGeometry(.16), hm, 0, .34, .30);
   gear.head = attachOverlay(root, findBone(root, 'mixamorigHead'), hg,
     'glbGearHead', new THREE.Vector3(0, 0, 0));
   /* 身：加厚胸板 + 背翼 -> Spine2 */
   var bm = mat('body', 0x19c8ff);
   var bg = new THREE.Group();
-  gearPiece(bg, box(.68, .54, .13), bm, 0, -.04, .32, -.05, 0, 0, 1.05);
+  gearPiece(bg, box(.50, .38, .12), bm, 0, -.04, .35, -.05, 0, 0, 1.05);
   [-1, 1].forEach(function (w) {
     gearPiece(bg, cone(.13, .62, 6), bm, .32 * w, .42, -.30, 0, 0, -w * .45);
   });
@@ -354,10 +444,10 @@ function buildGearOverlays(root) {
     var s = cfg[0], side = cfg[1], boneSide = cfg[2];
     var am = mat('arm' + s, 0xffd83d);
     var pad = new THREE.Group();
-    var padMesh = gearPiece(pad, sph(.24, 16, 12), am, .08 * side, .09, 0);
+    var padMesh = gearPiece(pad, sph(.345, 18, 14), am, .08 * side, .10, 0);
     padMesh.scale.y = .85;
     var guard = new THREE.Group();
-    gearPiece(guard, box(.42, .26, .12), am, .22 * side, 0, .15);
+    gearPiece(guard, box(.42, .26, .12), am, .22 * side, 0, .20);
     gear['arm' + s] = [
       attachOverlay(root, findBone(root, 'mixamorig' + boneSide + 'Arm'), pad,
         'glbGearArm' + s, new THREE.Vector3(0, 0, 0)),
@@ -365,17 +455,17 @@ function buildGearOverlays(root) {
         'glbGearFore' + s, new THREE.Vector3(0, 0, 0))
     ].filter(Boolean);
   });
-  /* 腳：足甲殼 + 翼片 -> Foot（左右） */
+  /* 腳：靴口環 + 翼片 -> Leg（疊喺基礎脛甲靴上面，左右） */
   [['L', 'Left'], ['R', 'Right']].forEach(function (cfg) {
     var s = cfg[0], boneSide = cfg[1];
     var fm = mat('foot' + s, 0x51ff8a);
     var fg = new THREE.Group();
-    gearPiece(fg, box(.40, .21, .44), fm, 0, .03, .05);
+    gearPiece(fg, new THREE.TorusGeometry(.205, .05, 10, 24), fm, 0, -.10, 0, Math.PI / 2, 0, 0);
     [-1, 1].forEach(function (w) {
-      gearPiece(fg, cone(.08, .38, 6), fm, .22 * w, .10, -.14, -.4, 0, -w * 1.1);
+      gearPiece(fg, cone(.08, .38, 6), fm, .24 * w, -.18, -.12, -.4, 0, -w * 1.1);
     });
     gear['foot' + s] = attachOverlay(root,
-      findBone(root, 'mixamorig' + boneSide + 'Foot'), fg,
+      findBone(root, 'mixamorig' + boneSide + 'Leg'), fg,
       'glbGearFoot' + s, new THREE.Vector3(0, 0, 0));
   });
   return { gear: gear, gearMats: gearMats };
@@ -594,7 +684,8 @@ function setupModel(hero, gltf) {
     action.timeScale = action.userData.fitScale;
     actions[clip.name] = action;
   });
-  /* 裝甲 overlay 掛骨（rest pose 量度，同武器一樣喺 mixer 行之前） */
+  /* 基礎裝甲 + 裝備 overlay 掛骨（rest pose 量度，mixer 行之前） */
+  buildBaseArmor(wrap);
   var gearRefs = buildGearOverlays(wrap);
   /* idle 釘腳：cache 腿骨 + 抽樣 idle 平均站姿（抽樣會郁 pose，
      所以放喺所有 rest pose 量度之後，下面 playClip idle 會重置） */
@@ -707,7 +798,7 @@ function applyAimPose(dt, info, aiming) {
   /* 右臂：上臂+前臂都前伸水平（手炮炮臂） */
   aimBoneDir(aimBones.rArm, aimBones.rFore, aimDir, w);
   aimBoneDir(aimBones.rFore, aimBones.rHand, aimDir, w);
-  /* 腕：炮口 +Z 對正瞄準方向、炮頂鰭向上（clip 手腕扭轉唔再帶歪炮） */
+  /* 腕：炮口 +Z 對正瞄準方向、炮身頂部向上（clip 手腕扭轉唔再帶歪炮） */
   if (aimBones.rHand && weaponRefs.buster) {
     aimBones.rHand.updateWorldMatrix(true, true);
     var zA = aimDir.clone();
