@@ -68,9 +68,9 @@ export var FACILITIES=[
 export var STATIONS=FACILITIES;
 export var lobbyGroup=new THREE.Group();scene.add(lobbyGroup);
 /* 鏡頭遮擋淡出用：室內物件（櫃台/店面/全息台/上層走廊/橫幅等）
-   擋住視線時變半透明，唔郁鏡頭。boxes 係世界座標 AABB
-   [x0,y0,z0,x1,y1,z1]，cyl 係 {x,z,r,h}。四面高牆係邊界，
-   鏡頭照舊拉近（LOBBY_WALL_BOXES）。 */
+   同四面高牆（連窗/海報/招牌/燈帶成組）擋住視線時變透明，
+   鏡頭完全唔郁。boxes 係世界座標 AABB [x0,y0,z0,x1,y1,z1]，
+   cyl 係 {x,z,r,h}。 */
 export var lobbyFadeables=[];
 export var LOBBY_WALL_BOXES=[
   [-30.7,0,-12.7, 30.7,13.2,-11.9],  /* 北牆 */
@@ -81,7 +81,7 @@ export var LOBBY_WALL_BOXES=[
 /* 玩家碰撞 AABB（XZ 平面 + 高度 h）：唔好穿櫃台/終端/全息台/傢俬 */
 export var lobbyColliders=[];
 function collide(x0,z0,x1,z1,h){lobbyColliders.push({x0:x0,z0:z0,x1:x1,z1:z1,h:h||2})}
-var lobbyAnim={holo:null,rings:[],padRing:null,orbs:[],teleportRings:[],teleportBeam:null,teleportCore:null,teleportFx:[],teleportFade:0};
+var lobbyAnim={holo:null,rings:[],padRing:null,orbs:[],teleportRings:[],teleportBeam:null,teleportCore:null,teleportFx:[],teleportFade:0,teleFadeGrp:null};
 /* 測試/量度用：傳送點特效 fade 進度同可見件數 */
 export function teleportFxState(){
   return {fade:lobbyAnim.teleportFade,
@@ -119,9 +119,14 @@ export function updateLobbyFx(dt){
   else if(lobbyAnim.teleportFade>teleTarget)
     lobbyAnim.teleportFade=Math.max(teleTarget,lobbyAnim.teleportFade-dt/.5);
   var teleFade=lobbyAnim.teleportFade;
+  /* 遮擋淡出同步：傳送柱/懸浮環俾鏡頭遮擋淡出嗰陣，發光件跟埋
+     一齊淡（呢度每幀寫 opacity，唔乘遮擋因子就會剩低光環） */
+  var occl=lobbyAnim.teleFadeGrp?
+    1-(lobbyAnim.teleFadeGrp.userData._fadeAmt||0)*.84:1;
   lobbyAnim.teleportFx.forEach(function(m){
     m.visible=teleFade>0.001;
-    m.material.opacity=(m.userData.baseOpacity==null?.9:m.userData.baseOpacity)*teleFade;
+    var f=m.parent===lobbyAnim.teleFadeGrp?occl:1;
+    m.material.opacity=(m.userData.baseOpacity==null?.9:m.userData.baseOpacity)*teleFade*f;
   });
   if(teleFade>0.001){
     lobbyAnim.teleportRings.forEach(function(r,i){
@@ -244,27 +249,30 @@ function windowTexture(seed){
   });
   /* ---------- 高牆（13.2 樓底）：北/南長牆 + 上層大窗帶 ---------- */
   [-1,1].forEach(function(side){
+    var wallGrp=new THREE.Group();lobbyGroup.add(wallGrp);
+    lobbyFadeables.push({grp:wallGrp,kind:"wall",opacity:.16,boxes:[
+      side<0?LOBBY_WALL_BOXES[0]:LOBBY_WALL_BOXES[1]]});
     var z=side*12.3,iz=side*11.86;
-    flat(lobbyGroup,box(60.6,13.2,.8),NAVY,0,6.6,z,{receive:true});
+    flat(wallGrp,box(60.6,13.2,.8),NAVY,0,6.6,z,{receive:true});
     for(var px=-26.6;px<=26.6;px+=7.6)
-      flat(lobbyGroup,box(6.9,5.6,.14),PANEL,px,3.1,iz,{receive:true});
-    flat(lobbyGroup,box(60.6,.5,.95),YELL,0,.25,z);
-    flat(lobbyGroup,box(60.6,.6,1.05),DEEP,0,12.9,z);
-    glow(lobbyGroup,box(60.6,.16,.2),CYAN,0,12.45,side*11.82,.9);
-    glow(lobbyGroup,box(60.6,.13,.16),CYAN,0,5.62,side*11.82,.75);
+      flat(wallGrp,box(6.9,5.6,.14),PANEL,px,3.1,iz,{receive:true});
+    flat(wallGrp,box(60.6,.5,.95),YELL,0,.25,z);
+    flat(wallGrp,box(60.6,.6,1.05),DEEP,0,12.9,z);
+    glow(wallGrp,box(60.6,.16,.2),CYAN,0,12.45,side*11.82,.9);
+    glow(wallGrp,box(60.6,.13,.16),CYAN,0,5.62,side*11.82,.75);
     for(var vx=-30.4;vx<=30.4;vx+=7.6)
-      glow(lobbyGroup,box(.15,5.6,.15),CYAN,vx,3.1,side*11.8,.7);
+      glow(wallGrp,box(.15,5.6,.15),CYAN,vx,3.1,side*11.8,.7);
     /* 上層大窗帶：連續城市窗景 + 窗框柱 */
     var winTex=windowTexture(side<0?4321:9876);
     winTex.wrapS=THREE.RepeatWrapping;winTex.repeat.set(5,1);
     var win=new THREE.Mesh(new THREE.PlaneGeometry(57,3.4),
       new THREE.MeshBasicMaterial({map:winTex}));
     win.position.set(0,9.85,side*11.84);
-    win.rotation.y=side<0?0:Math.PI;lobbyGroup.add(win);
-    flat(lobbyGroup,box(57.4,.22,.2),DEEP,0,11.66,side*11.82);
-    flat(lobbyGroup,box(57.4,.22,.2),DEEP,0,8.04,side*11.82);
+    win.rotation.y=side<0?0:Math.PI;wallGrp.add(win);
+    flat(wallGrp,box(57.4,.22,.2),DEEP,0,11.66,side*11.82);
+    flat(wallGrp,box(57.4,.22,.2),DEEP,0,8.04,side*11.82);
     for(var mx=-28.5;mx<=28.5;mx+=4.75)
-      flat(lobbyGroup,box(.16,3.4,.16),DEEP,mx,9.85,side*11.8);
+      flat(wallGrp,box(.16,3.4,.16),DEEP,mx,9.85,side*11.8);
     /* 海報「全力出擊」（原創圖示）：
        北牆放中段北側長椅（x=-5,z=-6.3）後面嘅牆，正對長椅上方；
        垂直燈帶喺 x=-7.6 / 0，背板闊 2.3（x=-6.15…-3.85），唔疊燈帶。
@@ -281,15 +289,18 @@ function windowTexture(seed){
         g.font="900 40px 'Noto Sans TC',sans-serif";
         g.fillText("全力出擊",128,326);
       })}));
-    flat(lobbyGroup,box(2.3,3.1,.06),DEEP,px2,3.35,side*11.755);
+    flat(wallGrp,box(2.3,3.1,.06),DEEP,px2,3.35,side*11.755);
     poster.position.set(px2,3.35,side*11.705);
-    poster.rotation.y=side<0?0:Math.PI;lobbyGroup.add(poster);
+    poster.rotation.y=side<0?0:Math.PI;wallGrp.add(poster);
   });
+  var westWall=new THREE.Group();lobbyGroup.add(westWall);
+  lobbyFadeables.push({grp:westWall,kind:"wall",opacity:.16,
+    boxes:[LOBBY_WALL_BOXES[2]]});
   /* ---------- 西端牆：徽章大屏 + 兩側窗 ---------- */
-  flat(lobbyGroup,box(.8,13.2,24.6),NAVY,-30,6.6,0,{receive:true});
-  flat(lobbyGroup,box(.95,.5,24.6),YELL,-30,.25,0);
-  flat(lobbyGroup,box(1.05,.6,24.6),DEEP,-30,12.9,0);
-  glow(lobbyGroup,box(.2,.16,24.6),CYAN,-29.52,12.45,0,.9);
+  flat(westWall,box(.8,13.2,24.6),NAVY,-30,6.6,0,{receive:true});
+  flat(westWall,box(.95,.5,24.6),YELL,-30,.25,0);
+  flat(westWall,box(1.05,.6,24.6),DEEP,-30,12.9,0);
+  glow(westWall,box(.2,.16,24.6),CYAN,-29.52,12.45,0,.9);
   var emblem=new THREE.Mesh(new THREE.PlaneGeometry(12.5,3.9),
     new THREE.MeshBasicMaterial({map:makeTex(768,240,function(g){
       g.fillStyle="#0a1f44";g.fillRect(0,0,768,240);
@@ -313,32 +324,35 @@ function windowTexture(seed){
       g.fillStyle="#19c8ff";g.fillRect(232,196,430,8);
     })}));
   emblem.position.set(-29.52,9.1,0);emblem.rotation.y=Math.PI/2;
-  lobbyGroup.add(emblem);
+  westWall.add(emblem);
   [-9.4,9.4].forEach(function(z,i){
     var win=new THREE.Mesh(new THREE.PlaneGeometry(4.4,3.4),
       new THREE.MeshBasicMaterial({map:windowTexture(1234+i*777)}));
-    win.position.set(-29.52,9.85,z);win.rotation.y=Math.PI/2;lobbyGroup.add(win);
-    flat(lobbyGroup,box(.2,.22,4.7),DEEP,-29.52,11.66,z);
-    flat(lobbyGroup,box(.2,.22,4.7),DEEP,-29.52,8.04,z);
+    win.position.set(-29.52,9.85,z);win.rotation.y=Math.PI/2;westWall.add(win);
+    flat(westWall,box(.2,.22,4.7),DEEP,-29.52,11.66,z);
+    flat(westWall,box(.2,.22,4.7),DEEP,-29.52,8.04,z);
   });
-  sign(lobbyGroup,["任務區","QUEST AREA"],6.4,-29.5,5.9,0,Math.PI/2);
+  sign(westWall,["任務區","QUEST AREA"],6.4,-29.5,5.9,0,Math.PI/2);
+  var eastWall=new THREE.Group();lobbyGroup.add(eastWall);
+  lobbyFadeables.push({grp:eastWall,kind:"wall",opacity:.16,
+    boxes:[LOBBY_WALL_BOXES[3]]});
   /* ---------- 東端牆：全幅大窗望城市（大道終點景） ---------- */
-  flat(lobbyGroup,box(.8,13.2,24.6),NAVY,30,6.6,0,{receive:true});
-  flat(lobbyGroup,box(.95,.5,24.6),YELL,30,.25,0);
-  flat(lobbyGroup,box(1.05,.6,24.6),DEEP,30,12.9,0);
-  glow(lobbyGroup,box(.2,.16,24.6),CYAN,29.52,12.45,0,.9);
+  flat(eastWall,box(.8,13.2,24.6),NAVY,30,6.6,0,{receive:true});
+  flat(eastWall,box(.95,.5,24.6),YELL,30,.25,0);
+  flat(eastWall,box(1.05,.6,24.6),DEEP,30,12.9,0);
+  glow(eastWall,box(.2,.16,24.6),CYAN,29.52,12.45,0,.9);
   var eastTex=windowTexture(2468);
   eastTex.wrapS=THREE.RepeatWrapping;eastTex.repeat.set(2.4,1.6);
   var eastWin=new THREE.Mesh(new THREE.PlaneGeometry(17.5,8.8),
     new THREE.MeshBasicMaterial({map:eastTex}));
   eastWin.position.set(29.52,6.5,0);eastWin.rotation.y=-Math.PI/2;
-  lobbyGroup.add(eastWin);
-  flat(lobbyGroup,box(.22,.3,18.1),DEEP,29.5,11.05,0);
-  flat(lobbyGroup,box(.22,.3,18.1),DEEP,29.5,1.95,0);
+  eastWall.add(eastWin);
+  flat(eastWall,box(.22,.3,18.1),DEEP,29.5,11.05,0);
+  flat(eastWall,box(.22,.3,18.1),DEEP,29.5,1.95,0);
   [-8.75,-4.4,0,4.4,8.75].forEach(function(z){
-    flat(lobbyGroup,box(.18,8.8,.18),DEEP,29.5,6.5,z);});
-  flat(lobbyGroup,box(.18,.18,17.5),DEEP,29.5,6.5,0);
-  sign(lobbyGroup,["商店街","SHOPPING STREET"],7.2,29.48,12.0,0,-Math.PI/2);
+    flat(eastWall,box(.18,8.8,.18),DEEP,29.5,6.5,z);});
+  flat(eastWall,box(.18,.18,17.5),DEEP,29.5,6.5,0);
+  sign(eastWall,["商店街","SHOPPING STREET"],7.2,29.48,12.0,0,-Math.PI/2);
   /* ---------- 上層走廊（視覺層次，貼牆懸浮唔落柱、唔可行走） ---------- */
   [-1,1].forEach(function(side){
     [-22.5,-7.5,7.5,22.5].forEach(function(cx){
@@ -734,7 +748,7 @@ function windowTexture(seed){
   /* 淡出組：兩側貼北牆矮柱 + 懸浮環 + 北牆招牌（台面本身唔淡） */
   var teleFade=new THREE.Group();teleFade.name="teleporter-fade";
   teleFade.position.set(teleFac.x,0,teleFac.z);
-  lobbyGroup.add(teleFade);
+  lobbyGroup.add(teleFade);lobbyAnim.teleFadeGrp=teleFade;
   [-1,1].forEach(function(side){
     var px=side*1.95;
     part(teleFade,box(.55,2.6,.55),PANEL,px,1.3,-1.65,{receive:true,ol:1.04});
@@ -787,9 +801,10 @@ function windowTexture(seed){
     part(g,box(3.1,.85,.22),0xc4741f,0,1.25,-.48,{ol:1.04});
     [-1.25,1.25].forEach(function(dx){
       part(g,box(.28,.62,.9),DEEP,dx,.31,0,{ol:1.06});});
-    lobbyFadeables.push({grp:g,kind:"bench",boxes:[
-      [x-1.7,0,z-1.7,x+1.7,1.8,z+1.7]]});
     var horiz=Math.abs(Math.sin(ry))<.5;
+    lobbyFadeables.push({grp:g,kind:"bench",boxes:[horiz
+      ?[x-1.65,0,z-.7,x+1.65,1.8,z+.7]
+      :[x-.7,0,z-1.65,x+.7,1.8,z+1.65]]});
     if(horiz)collide(x-1.6,z-.65,x+1.6,z+.65,1.2);
     else collide(x-.65,z-1.6,x+.65,z+1.6,1.2);
   }

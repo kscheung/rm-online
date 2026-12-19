@@ -52,6 +52,12 @@
     width:132px;height:132px;border:2px solid rgba(125,215,255,.65);border-radius:10px;
     box-shadow:0 4px 14px rgba(0,0,0,.45);pointer-events:none}
   @media (max-width:640px){#minimap{width:96px;height:96px;top:calc(138px + env(safe-area-inset-top,0px))}}
+  .map-card{max-width:min(860px,96vw);transform:none;padding:14px 16px 12px}
+  .map-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+  .map-head h1{font-size:30px}
+  #fullmap{display:block;width:100%;height:min(68dvh,620px);margin-top:10px;background:rgba(8,20,40,.9);border:3px solid rgba(125,215,255,.65);border-radius:10px}
+  .map-legend{margin-top:9px;font-size:12.5px;font-weight:800;color:#cfeaff;line-height:1.7}
+  .lg-core{color:#ffd83d}.lg-core-done{color:#8fb6d9}.lg-chest-done{color:#8fb6d9}.lg-player{color:#fff}
   #bossbar{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%) skewX(-10deg);width:min(620px,72vw);padding:6px 16px 9px;text-align:center}
   #bossbar .bname{font-weight:900;font-style:italic;font-size:16px;letter-spacing:.08em;color:#dff4ff;text-shadow:2px 2px 0 #000}
   #bossbar .bname span{color:#7dd7ff}
@@ -190,7 +196,13 @@
     #mission .sub{font-size:10.5px;white-space:nowrap}
     .controls{grid-template-columns:1fr;font-size:12.5px}
     .card{padding:16px 16px 14px}
-    #bossbar{width:88vw;top:calc(96px + env(safe-area-inset-top,0px))}
+    .map-card{max-width:min(860px,96vw);transform:none;padding:14px 16px 12px}
+  .map-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+  .map-head h1{font-size:30px}
+  #fullmap{display:block;width:100%;height:min(68dvh,620px);margin-top:10px;background:rgba(8,20,40,.9);border:3px solid rgba(125,215,255,.65);border-radius:10px}
+  .map-legend{margin-top:9px;font-size:12.5px;font-weight:800;color:#cfeaff;line-height:1.7}
+  .lg-core{color:#ffd83d}.lg-core-done{color:#8fb6d9}.lg-chest-done{color:#8fb6d9}.lg-player{color:#fff}
+  #bossbar{width:88vw;top:calc(96px + env(safe-area-inset-top,0px))}
     #topbtns{top:auto;bottom:calc(252px + env(safe-area-inset-bottom,0px) + var(--bottom-padding,0px));right:auto;left:12px}
   }
   @media (prefers-reduced-motion:reduce){ #lockmark .diamond{animation:none} }

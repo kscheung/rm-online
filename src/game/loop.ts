@@ -1,6 +1,6 @@
 // @ts-nocheck
 // 由單檔 prototype 機械拆分而來，行為與原版一致；型別逐步補上。
-import { ARENA, arenaGroup, obstacles, spawnBarrels } from './arena';
+import { ARENA, arenaFadeables, arenaGroup, obstacles, spawnBarrels } from './arena';
 import { SFX } from './audio';
 import { updateEnemy } from './enemies';
 import { arcs, beams, bolts, dmgNums, ghosts, lockRing, parts, projectiles, showBanner, spawnDmgNum, telegraph, updateArcs, updateBeams, updateBolts, updateDmgNums, updateGhosts, updateParticles, wavesFx } from './fx';
@@ -13,20 +13,22 @@ import { FACILITIES, LOBBY_BOUNDS, LOBBY_WALL_BOXES, STATIONS, acceptQuest, bind
 import { animateHero, updateLock, updatePlayer } from './player';
 import { updateProjectiles, updateShockwaves } from './projectiles';
 import { camera, renderer, scene, skyGroup, sun } from './scene';
-import { LEVEL, SECTION_DEFS, drawLevelMap, levelInfo, levelSequenceForSeed, mapStats, planLevel, setLevelShowAll, updateLevel } from './level';
-import { G, P, TEST_SLOW_SCALE, acceptedQuest, applyEquipment, currentQuest, endGame, enemies, enterLobby, hero, pruneEnemies, resetToTitle, setAcceptedQuest, setSlowMotion, setTestMode, spawnEnemy, startQuest, testTimeScale, toggleSlowMotion, toggleTestMode } from './state';
+import { GRAPH_EDGES, GRAPH_NODES, LEVEL, SECTION_DEFS, drawFullMap, drawLevelMap, fullMapStats, levelInfo, levelSequenceForSeed, mapStats, planLevel, setLevelShowAll, updateLevel, validatePlan } from './level';
+import { G, P, TEST_SLOW_SCALE, acceptedQuest, applyEquipment, closeFullMap, toggleFullMap, currentQuest, endGame, enemies, enterLobby, hero, pruneEnemies, resetToTitle, setAcceptedQuest, setSlowMotion, setTestMode, spawnEnemy, startQuest, testTimeScale, toggleSlowMotion, toggleTestMode } from './state';
 import { EQUIPMENT_CATALOG } from './equipment';
 import { SKILL_CATALOG } from './skills';
 import { QUESTS } from './quests';
 import { SAVE, consumeItem, currentPalette, currentWeaponItem, equipInstance, grantItem, setPaletteSkill, setPaletteWeapon, setSubpalette, skillUnlocked, switchPalette, unequipSlot } from './save';
 import { ANIM, trySkill, trySwitchPalette, useSubpalette } from './player';
 import { damageEnemy, damagePlayer } from './damage';
-import { $, REDUCED, clamp, lerp, rand } from './util';
+import { $, REDUCED, lerp, rand } from './util';
 
 /* ================= CAMERA / WAVE FLOW / LOOP ================= */
-/* 鏡頭碰撞：由玩家頭部向理想鏡頭位置射 ray，撞到場景就拉近到障礙物前，
-   避免行到邊沿時鏡頭穿入牆/物件遮住角色。碰撞體用解析幾何（牆 AABB、
-   柱/箱/桶圓柱、大廳結構），唔 raycast 成個 scene（描邊 mesh 太多）。 */
+/* 鏡頭遮擋：鏡頭距離/角度只跟玩家操作，永遠唔因牆或障礙拉近、
+   抬高、側滑（用戶試玩定案）。擋住視線嘅牆（大廳四牆、關卡分段
+   外牆、閘門框、arena 牆）同室內物件一律變透明，連描邊/窗/招牌/
+   燈帶等附屬同組一齊淡。判定用解析幾何（AABB/圓柱），唔 raycast
+   成個 scene（描邊 mesh 太多）。 */
 var CAM_MARGIN=.3; /* 鏡頭同障礙物表面保持嘅距離 */
 var CAM_MIN_DIST=.55; /* 最貼都唔好入角色身體 */
 function rayAABB(ox,oy,oz,dx,dy,dz,b){
@@ -58,16 +60,13 @@ function rayCyl(ox,oy,oz,dx,dy,dz,cx,cz,r,h){
   if(y<-.2||y>h)return -1;
   return t;
 }
-/* 回傳 anchor 沿方向去到外圍牆/邊界嘅距離（未扣 margin），冇撞回傳 Infinity。
-   混合式遮擋處理：牆邊保留拉近+抬高（用戶試玩話可以）；
-   中間障礙物（柱/箱/爆桶/大廳室內物件）唔郁鏡頭，改淡出半透明，
-   避免鏡頭繞住柱箱嗰陣彈來彈去。 */
+/* 回傳 anchor 沿方向去到外圍牆嘅距離（測試量度用，鏡頭唔再用佢郁位）。 */
 export function camWallDist(ox,oy,oz,dx,dy,dz){
   var best=Infinity,m=CAM_MARGIN;
   /* arena 四面牆（牆身中心 ±(ARENA+1)，厚 1.2，高 7.55 連頂飾） */
   var walls;
   if(LEVEL.active){
-    /* 區塊關卡周邊牆：跟 footprint 形狀嘅逐段牆盒（閘/障礙行淡出） */
+    /* 區塊關卡周邊牆：跟 footprint 形狀嘅逐段牆盒 */
     walls=LEVEL.wallBoxes.map(function(b){
       return [b[0]-m,b[1]-m,b[2]-m,b[3]+m,b[4]+m,b[5]+m];
     });
@@ -82,8 +81,7 @@ export function camWallDist(ox,oy,oz,dx,dy,dz){
     if(t>=0&&t<best)best=t;
   }
   if(G.area==="lobby"){
-    /* 大廳四面高牆係邊界，照舊拉近+抬高；櫃台/店面/上層走廊/
-       橫幅等室內物件行淡出（見下） */
+    /* 大廳四面高牆 */
     for(var wi=0;wi<LOBBY_WALL_BOXES.length;wi++){
       var wb=LOBBY_WALL_BOXES[wi];
       var tw=rayAABB(ox,oy,oz,dx,dy,dz,
@@ -93,47 +91,102 @@ export function camWallDist(ox,oy,oz,dx,dy,dz){
   }
   return best;
 }
-/* 舊名保留俾測試 hooks，語意而家係「會郁鏡頭嘅邊界距離」 */
+/* 舊名保留俾測試 hooks */
 export function camObstacleDist(ox,oy,oz,dx,dy,dz){return camWallDist(ox,oy,oz,dx,dy,dz)}
 
-/* ===== 中間障礙物淡出 =====
+/* ===== 遮擋淡出（牆 + 物件） =====
    每件淡出物件：grp + 碰撞形狀（cyl 圓柱 / boxes AABB 陣列）。
-   視線（玩家頭部→鏡頭）穿過就平滑淡到 opacity ~0.25，唔擋就回復。
+   視線（玩家→鏡頭）穿過就平滑淡出（物件 ~0.25、牆 ~0.16），
+   唔擋就回復；鏡頭位置唔為任何遮擋郁。
    入淡出用放大 pad、退淡出用細 pad 做 hysteresis，邊界位唔閃；
    opacity 本身再平滑過渡。material 逐件 clone，唔影響共用 material。 */
 var FADE_OPACITY=.25,FADE_RATE=7; /* 每秒淡入淡出速度（amt 0..1） */
 function fadeEntries(){
-  var list=[];
-  for(var j=0;j<obstacles.length;j++){
-    var o=obstacles[j];
-    if(o.grp)list.push({grp:o.grp,kind:o.kind,cyl:{x:o.x,z:o.z,r:o.r,h:o.h}});
-  }
-  for(var k=0;k<barrels.length;k++){
-    var br=barrels[k];if(!br.alive)continue;
-    list.push({grp:br.grp,kind:"barrel",cyl:{x:br.x,z:br.z,r:br.r,h:2.25}});
-  }
-  if(G.area==="lobby"){
-    for(var q=0;q<lobbyFadeables.length;q++)list.push(lobbyFadeables[q]);
-  }
-  return list;
-}
-function fadeHitDist(e,ox,oy,oz,dx,dy,dz,pad){
-  var best=Infinity;
-  if(e.cyl){
-    var t=rayCyl(ox,oy,oz,dx,dy,dz,e.cyl.x,e.cyl.z,e.cyl.r+pad,e.cyl.h+pad);
-    if(t>=0)best=t;
-  }
-  if(e.boxes){
-    for(var i=0;i<e.boxes.length;i++){
-      var b=e.boxes[i];
-      var t2=rayAABB(ox,oy,oz,dx,dy,dz,
-        [b[0]-pad,b[1]-pad,b[2]-pad,b[3]+pad,b[4]+pad,b[5]+pad]);
-      if(t2>=0&&t2<best)best=t2;
+  var raw=[];
+  /* 大廳時 obstacles 係收起嘅 arena 障礙，唔好俾大廳鏡頭淡咗佢哋 */
+  if(G.area!=="lobby"){
+    for(var j=0;j<obstacles.length;j++){
+      var o=obstacles[j];
+      if(o.grp)raw.push({grp:o.grp,kind:o.kind,cyl:{x:o.x,z:o.z,r:o.r,h:o.h}});
+    }
+    for(var k=0;k<barrels.length;k++){
+      var br=barrels[k];if(!br.alive)continue;
+      raw.push({grp:br.grp,kind:"barrel",cyl:{x:br.x,z:br.z,r:br.r,h:2.25}});
     }
   }
-  return best;
+  if(G.area==="lobby"){
+    for(var q=0;q<lobbyFadeables.length;q++)raw.push(lobbyFadeables[q]);
+  }else if(LEVEL.active){
+    for(var w=0;w<LEVEL.wallFadeables.length;w++)raw.push(LEVEL.wallFadeables[w]);
+  }else if(arenaGroup.visible){
+    for(var a=0;a<arenaFadeables.length;a++)raw.push(arenaFadeables[a]);
+  }
+  /* 合併同一 grp 嘅多個檢測形狀（長掩體逐段圓柱、閘門柱等）：
+     以前逐項獨立判定又共用 _fadeAmt，後一項冇擋就會將前一項
+     嘅淡出推返轉頭，成件牆淡唔到。合併後任一形狀擋住就淡。
+     子 grp（閘門柱）俾父 grp（成個閘門框）包住嗰陣剔走子項，
+     免父子兩邊 applyFade 互相覆寫 opacity。 */
+  var list=[];
+  raw.forEach(function(e){
+    var m=null;
+    for(var i=0;i<list.length;i++)if(list[i].grp===e.grp){m=list[i];break}
+    if(!m){m={grp:e.grp,kind:e.kind,opacity:e.opacity,cyls:[],boxes:[]};list.push(m)}
+    if(e.opacity!=null&&(m.opacity==null||e.opacity<m.opacity))m.opacity=e.opacity;
+    if(e.cyl)m.cyls.push(e.cyl);
+    if(e.boxes)for(var b=0;b<e.boxes.length;b++)m.boxes.push(e.boxes[b]);
+  });
+  return list.filter(function(e){
+    for(var p=e.grp.parent;p;p=p.parent)
+      for(var i=0;i<list.length;i++)if(list[i].grp===p)return false;
+    return true;
+  });
 }
-function applyFade(grp,amt){
+/* 視線段（角色取樣點→鏡頭，長 hl）係咪俾呢件嘢截住。
+   舊版用 rayAABB/rayCyl：取樣點喺檢測盒/圓柱入面就回 -1 成件
+   忽略——玩家企喺閘口（閘門盒包住成個通道）或者貼住大柱，
+   遮擋物明明喺角色同鏡頭之間都唔淡（seed 304501 圖1）。
+   改用段交集 [tIn,tOut]：外面入就睇入口；取樣點喺入面就睇
+   出口——遮擋物向鏡頭方向伸出 >0.9 先算擋（貼牆企、牆喺
+   背後嗰陣出口好短，唔會誤淡返轉頭嗰面牆）。 */
+function fadeSegHit(e,ox,oy,oz,dx,dy,dz,pad,hl){
+  for(var ci=0;ci<e.cyls.length;ci++){
+    var c=e.cyls[ci],r=c.r+pad;
+    var fx=ox-c.x,fz=oz-c.z;
+    var a=dx*dx+dz*dz;if(a<1e-9)continue;
+    var b=2*(fx*dx+fz*dz),cc=fx*fx+fz*fz-r*r;
+    var disc=b*b-4*a*cc;if(disc<0)continue;
+    var sq=Math.sqrt(disc),t1=(-b-sq)/(2*a),t2=(-b+sq)/(2*a);
+    if(t2<=0)continue;
+    var y1=oy+dy*Math.max(t1,0),y2=oy+dy*Math.min(t2,hl);
+    if(Math.max(y1,y2)<-.2||Math.min(y1,y2)>c.h+pad)continue;
+    if((t1>.02&&t1<hl+.4)||(t1<=.02&&t2>.9))return true;
+  }
+  for(var i=0;i<e.boxes.length;i++){
+    var bx=e.boxes[i];
+    var lo=[bx[0]-pad,bx[1]-pad,bx[2]-pad],hi=[bx[3]+pad,bx[4]+pad,bx[5]+pad];
+    var o=[ox,oy,oz],d=[dx,dy,dz],tmin=-1e9,tmax=1e9,ok=true;
+    for(var ax=0;ax<3;ax++){
+      if(Math.abs(d[ax])<1e-9){if(o[ax]<lo[ax]||o[ax]>hi[ax]){ok=false;break}}
+      else{
+        var ta=(lo[ax]-o[ax])/d[ax],tb=(hi[ax]-o[ax])/d[ax];
+        if(ta>tb){var tmp=ta;ta=tb;tb=tmp}
+        if(ta>tmin)tmin=ta;if(tb<tmax)tmax=tb;
+        if(tmin>tmax){ok=false;break}
+      }
+    }
+    if(!ok||tmax<=0)continue;
+    if((tmin>.02&&tmin<hl+.4)||(tmin<=.02&&tmax>.9))return true;
+  }
+  return false;
+}
+/* 兩盒係咪貼住（同牆相鄰段）：一軸間距 <=.2、另一軸重疊 >1 */
+function boxesAdjacent(a,b){
+  var gx=Math.max(b[0]-a[3],a[0]-b[3]),gz=Math.max(b[2]-a[5],a[2]-b[5]);
+  var ox=Math.min(a[3],b[3])-Math.max(a[0],b[0]);
+  var oz=Math.min(a[5],b[5])-Math.max(a[2],b[2]);
+  return (gx<=.2&&oz>1&&gz<.2)||(gz<=.2&&ox>1&&gx<.2);
+}
+function applyFade(grp,amt,fadeOpacity){
   /* amt 0=不透明 1=淡出到 FADE_OPACITY。
      描邊係黑色 inverted hull（BackSide，放大 1.055）：如果同主體同
      opacity 又喺 transparent pass 後畫，成個剪影會俾黑色 hull 蓋住，
@@ -141,7 +194,7 @@ function applyFade(grp,amt){
      （renderOrder -1，主體顏色冚返上去）兼淡得快啲（(1-amt)^2，
      全淡出時描邊消失），主體先係慢慢變透明嗰個。 */
   grp.traverse(function(n){
-    if(!n.isMesh||!n.material)return;
+    if(!n.isMesh||!n.material||n.userData._noFade)return;
     if(!n.userData._fadeMat){
       n.material=n.material.clone();
       n.userData._fadeMat={op:n.material.opacity==null?1:n.material.opacity,
@@ -153,7 +206,7 @@ function applyFade(grp,amt){
       n.material.opacity=base.op*Math.pow(1-amt,2);
       n.renderOrder=amt>0.001?-1:base.ro;
     }else{
-      var f=1-amt*(1-FADE_OPACITY);
+      var f=1-amt*(1-(fadeOpacity==null?FADE_OPACITY:fadeOpacity));
       n.material.opacity=base.op*f;
     }
     if(amt>0.001){n.material.transparent=true;n.material.depthWrite=false}
@@ -164,55 +217,70 @@ export function updateOcclusionFade(dt){
   var ax=P.x,ay=P.y+1.95,az=P.z;
   var dx=camera.position.x-ax,dy=camera.position.y-ay,dz=camera.position.z-az;
   var len=Math.hypot(dx,dy,dz);
-  var list=fadeEntries(),seen=[];
+  var list=fadeEntries(),seen=[],targets=[];
   for(var i=0;i<list.length;i++){
     var e=list[i],grp=e.grp;seen.push(grp);
     var amt=grp.userData._fadeAmt||0;
     var target=0;
     if(len>1e-6){
-      /* hysteresis：未淡出用 pad .45 判定入，淡出緊用 pad .05 判定退，
-         視線擦邊嗰陣唔會一陣透明一陣唔透明。
-         視線唔止去頭部：腳/腰/頭三條，矮箱遮下半身都淡出；
-         鏡頭本身入咗/貼住物件都淡出。 */
-      var pad=amt>0.02?.05:.45;
-      var heights=[.5,1.2,1.95];
-      for(var hi=0;hi<heights.length&&!target;hi++){
-        var hy=P.y+heights[hi];
-        var hx=camera.position.x-ax,hyy=camera.position.y-hy,hz=camera.position.z-az;
+      /* 判定：淡真正擋住鏡頭→角色視線嘅嘢，敏感度放寬少少
+         （用戶試玩：得一塊牆透明唔自然）——取樣闊度 .38→.55
+         加低位兩側、入 pad .06→.14；但唔做 proximity 加寬，
+         未擋嘅側牆唔會全透明，相鄰段只半淡漸變（見下）。
+         角色取樣點：腳/腰/頭中心 + 腰/腳兩側，任一條視線
+         俾物件截住先全淡。
+         hysteresis：入淡出 pad .14，退淡出 pad .38，擦邊唔閃。 */
+      var pad=amt>0.02?.38:.14;
+      var vh=Math.hypot(dx,dz)||1,px=-dz/vh,pz=dx/vh; /* 視線水平垂直方向 */
+      var samples=[[0,.45],[0,1.2],[.55,1.35],[-.55,1.35],
+        [.55,.6],[-.55,.6],[0,1.95]];
+      for(var hi=0;hi<samples.length&&!target;hi++){
+        var sx=ax+px*samples[hi][0],sy=P.y+samples[hi][1],sz=az+pz*samples[hi][0];
+        var hx=camera.position.x-sx,hyy=camera.position.y-sy,hz=camera.position.z-sz;
         var hl=Math.hypot(hx,hyy,hz);
-        if(hl>1e-6&&fadeHitDist(e,ax,hy,az,hx/hl,hyy/hl,hz/hl,pad)<hl-.25)target=1;
-      }
-      if(!target&&e.cyl){
-        var cd=Math.hypot(camera.position.x-e.cyl.x,camera.position.z-e.cyl.z);
-        if(cd<e.cyl.r+1.2&&camera.position.y<e.cyl.h+1)target=1;
-      }
-      if(!target&&e.boxes){
-        for(var bi=0;bi<e.boxes.length;bi++){
-          var bb=e.boxes[bi],cp=camera.position;
-          if(cp.x>bb[0]-.6&&cp.x<bb[3]+.6&&cp.y>bb[1]-.6&&cp.y<bb[4]+.6&&
-             cp.z>bb[2]-.6&&cp.z<bb[5]+.6){target=1;break}
-        }
+        if(hl>1e-6&&fadeSegHit(e,sx,sy,sz,hx/hl,hyy/hl,hz/hl,pad,hl))target=1;
       }
     }
-    if(target!==amt){
+    targets.push(target);
+  }
+  /* 相鄰段半淡漸變：全淡牆段隔籬貼住嗰段淡到 .45，唔好一塊
+     透明一塊實色咁突兀；只限即時相鄰一段，未擋側牆唔全透明。 */
+  for(var ni=0;ni<list.length;ni++){
+    if(targets[ni]>=1||!list[ni].boxes.length)continue;
+    for(var nj=0;nj<list.length&&targets[ni]<.45;nj++){
+      if(targets[nj]<1||!list[nj].boxes.length)continue;
+      for(var bi=0;bi<list[ni].boxes.length&&targets[ni]<.45;bi++)
+        for(var bj=0;bj<list[nj].boxes.length;bj++)
+          if(boxesAdjacent(list[ni].boxes[bi],list[nj].boxes[bj])){
+            targets[ni]=.45;break;
+          }
+    }
+  }
+  for(var i2=0;i2<list.length;i2++){
+    var e=list[i2],grp=e.grp;
+    var amt=grp.userData._fadeAmt||0;
+    var target=targets[i2];
+    if(Math.abs(target-amt)>1e-4){
       var step=FADE_RATE*Math.max(dt,0);
       amt=target>amt?Math.min(target,amt+step):Math.max(target,amt-step);
       grp.userData._fadeAmt=amt;
-      applyFade(grp,amt);
+      applyFade(grp,amt,e.opacity);
     }
   }
-  /* 唔喺今次清單嘅（例如離開大廳後嘅櫃台）回復不透明，唔留透明狀態 */
-  for(var q=0;q<lobbyFadeables.length;q++){
-    var lg=lobbyFadeables[q].grp;
+  /* 唔喺今次清單嘅（例如離開大廳後嘅櫃台/牆）回復不透明，唔留透明狀態 */
+  var rest=lobbyFadeables.concat(arenaFadeables);
+  for(var q=0;q<rest.length;q++){
+    var lg=rest[q].grp;
     if(seen.indexOf(lg)<0&&(lg.userData._fadeAmt||0)>0){
-      lg.userData._fadeAmt=0;applyFade(lg,0);
+      lg.userData._fadeAmt=0;applyFade(lg,0,rest[q].opacity);
     }
   }
 }
 /* 測試 hooks：而家邊啲物件淡出緊、淡到幾多 */
 export function fadeState(){
   return fadeEntries().map(function(e){
-    return{kind:e.kind,amt:e.grp.userData._fadeAmt||0};
+    return{kind:e.kind,amt:e.grp.userData._fadeAmt||0,
+      boxes:e.boxes,cyls:e.cyls.length};
   }).filter(function(x){return x.amt>0.001});
 }
 export function updateCamera(dt){
@@ -231,38 +299,7 @@ export function updateCamera(dt){
   var tx=P.x+Math.sin(G.camYaw)*dist*cp;
   var tz=P.z+Math.cos(G.camYaw)*dist*cp;
   var ty=P.y+2.1+sp*dist;
-  if(LEVEL.active){tx=clamp(tx,LEVEL.xMin-7,LEVEL.xMax+7);
-    tz=clamp(tz,LEVEL.zMin-7,LEVEL.zMax+7)}
-  else{tx=clamp(tx,-ARENA-7,ARENA+7);tz=clamp(tz,-ARENA-7,ARENA+7)}
-  ty=Math.max(ty,.7);
-  /* 貼牆時淨係拉近會近到角色填滿畫面（邊沿同牆得 ~0.9 空間），
-     所以障礙太近時將鏡頭方向抬高/側滑，保住最少觀看距離。
-     瞄準用 camYaw/camPitch 計，唔受鏡頭位置影響。 */
-  var CAM_VIEW_MIN=3.4;
-  var ax0=P.x,ay0=P.y+1.95,az0=P.z;
-  var idx=tx-ax0,idy=ty-ay0,idz=tz-az0,ilen=Math.hypot(idx,idy,idz);
-  if(ilen>1e-6){
-    var ihit=camWallDist(ax0,ay0,az0,idx/ilen,idy/ilen,idz/ilen);
-    if(ihit<CAM_VIEW_MIN){
-      var baseYaw=Math.atan2(idx,idz),baseElev=Math.asin(clamp(idy/ilen,-1,1));
-      var bestScore=1e9,bestDir=null,bestHit=ihit;
-      for(var add=0;add<=1.15;add+=.09){
-        var offs=[0,.26,-.26,.52,-.52,.79,-.79];
-        for(var oi=0;oi<offs.length;oi++){
-          var elev=Math.min(1.35,baseElev+add),yaw=baseYaw+offs[oi];
-          var cdx=Math.sin(yaw)*Math.cos(elev),cdy=Math.sin(elev),cdz=Math.cos(yaw)*Math.cos(elev);
-          var chit=camWallDist(ax0,ay0,az0,cdx,cdy,cdz);
-          var score=add*1.4+Math.abs(offs[oi])*1.8+(chit<CAM_VIEW_MIN?(CAM_VIEW_MIN-chit)*4:0);
-          if(score<bestScore){bestScore=score;bestDir=[cdx,cdy,cdz];bestHit=chit}
-        }
-      }
-      if(bestDir){
-        var ndist=Math.min(ilen,Math.max(CAM_VIEW_MIN,ihit));
-        if(bestHit<CAM_VIEW_MIN)ndist=Math.max(CAM_MIN_DIST,bestHit);
-        tx=ax0+bestDir[0]*ndist;ty=ay0+bestDir[1]*ndist;tz=az0+bestDir[2]*ndist;
-      }
-    }
-  }
+  ty=Math.max(ty,.7); /* 唔好沉入地面；除此之外距離角度只跟玩家 */
   var k=1-Math.pow(.0001,dt); /* smooth follow */
   camera.position.x=lerp(camera.position.x,tx,k);
   camera.position.y=lerp(camera.position.y,ty,k);
@@ -273,20 +310,8 @@ export function updateCamera(dt){
     lookX+=rand(-1,1)*G.shake*.5;lookZ+=rand(-1,1)*G.shake*.5;
     camera.position.y+=rand(-1,1)*G.shake*.3;
   }
-  /* 鏡頭碰撞：最終位置唔可以穿過障礙物。拉近即時生效（唔穿牆），
-     離開障礙後靠上面 lerp 平滑回復原距離，唔彈跳。 */
-  var ax=P.x,ay=P.y+1.95,az=P.z;
-  var dx=camera.position.x-ax,dy=camera.position.y-ay,dz=camera.position.z-az;
-  var len=Math.hypot(dx,dy,dz);
-  if(len>1e-6){
-    var hit=camWallDist(ax,ay,az,dx/len,dy/len,dz/len);
-    if(hit<len){
-      var nd=Math.max(CAM_MIN_DIST,hit);
-      camera.position.set(ax+dx/len*nd,ay+dy/len*nd,az+dz/len*nd);
-    }
-  }
   camera.lookAt(lookX,P.y+1.95,lookZ);
-  /* 中間障礙物擋視線就淡出，鏡頭位置唔為佢哋郁 */
+  /* 牆/物件擋視線就淡出，鏡頭位置唔為佢哋郁 */
   updateOcclusionFade(dt);
 }
 export var lastT=performance.now();
@@ -325,9 +350,11 @@ export function loop(now){
       G.endTimer-=dt;
       if(G.endTimer<=0)endGame(G.victory);
     }
-    updatePickups(dt);
-    updateParticles(dt);updateGhosts(dt);updateArcs(dt);updateBolts(dt);updateBeams(dt);
-    updateDmgNums(dt);
+    if(!G.mapOpen){ /* 開全地圖：特效都停，成個任務暫停 */
+      updatePickups(dt);
+      updateParticles(dt);updateGhosts(dt);updateArcs(dt);updateBolts(dt);updateBeams(dt);
+      updateDmgNums(dt);
+    }
     updateCamera(rawDt);
     /* 長地圖：太陽陰影範圍同天空球跟玩家，唔好行出影/天空外 */
     sun.position.set(P.x+28,42,P.z+18);sun.target.position.set(P.x,0,P.z);
@@ -341,8 +368,8 @@ export function loop(now){
 
 /* 遮擋淡出即時回復不透明（bfcache 還原重置用） */
 function resetOcclusionFade(){
-  fadeEntries().concat(lobbyFadeables).forEach(function(e){
-    if((e.grp.userData._fadeAmt||0)>0){e.grp.userData._fadeAmt=0;applyFade(e.grp,0)}
+  fadeEntries().concat(lobbyFadeables,arenaFadeables).forEach(function(e){
+    if((e.grp.userData._fadeAmt||0)>0){e.grp.userData._fadeAmt=0;applyFade(e.grp,0,e.opacity)}
   });
 }
 export function initGame(){
@@ -380,14 +407,15 @@ window.__RM_TEST__={G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_
   unequipSlot:unequipSlot,openLoadout:openLoadout,renderLoadout:renderLoadout,
   scene:scene,hero:hero,camera:camera,updateCamera:updateCamera,ANIM:ANIM,glbInfo:glbInfo,
   camObstacleDist:camObstacleDist,camWallDist:camWallDist,
-  fadeState:fadeState,updateOcclusionFade:updateOcclusionFade,
+  fadeState:fadeState,fadeEntries:fadeEntries,updateOcclusionFade:updateOcclusionFade,
   lobby:{group:lobbyGroup,colliders:lobbyColliders,fadeables:lobbyFadeables,
     stations:STATIONS,facilities:FACILITIES,teleportFxState:teleportFxState,updateLobbyFx:updateLobbyFx,bounds:LOBBY_BOUNDS,wallBoxes:LOBBY_WALL_BOXES,arenaGroup:arenaGroup},animateHero:animateHero,updatePlayer:updatePlayer,renderer:renderer,loop:loop,
   fx:{projectiles:projectiles,wavesFx:wavesFx,arcs:arcs,bolts:bolts,beams:beams,
     ghosts:ghosts,parts:parts,dmgNums:dmgNums,telegraph:telegraph,lockRing:lockRing},
   barrels:function(){return barrels},pickups:function(){return pickups},
   enemies:function(){return enemies},
-  hud:{frameHUD:frameHUD,disp:hudDisp,drawLevelMap:drawLevelMap,mapStats:mapStats},
+  hud:{frameHUD:frameHUD,disp:hudDisp,drawLevelMap:drawLevelMap,mapStats:mapStats,drawFullMap:drawFullMap,fullMapStats:fullMapStats,toggleFullMap:toggleFullMap,closeFullMap:closeFullMap},
   level:{LEVEL:LEVEL,info:levelInfo,defs:SECTION_DEFS,
+    graphNodes:GRAPH_NODES,graphEdges:GRAPH_EDGES,validatePlan:validatePlan,
     sequenceForSeed:levelSequenceForSeed,planForSeed:planLevel,setShowAll:setLevelShowAll,
     update:updateLevel}};

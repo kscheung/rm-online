@@ -1,7 +1,7 @@
 // @ts-nocheck
 // 由單檔 prototype 機械拆分而來，行為與原版一致；型別逐步補上。
 import { clearBarrels, spawnBarrels } from './arena';
-import { LEVEL, beginLevel, buildLevel, clearLevel } from './level';
+import { LEVEL, beginLevel, buildLevel, clearLevel, drawFullMap } from './level';
 import { SFX, audioInit } from './audio';
 import { applyHunterGear, buildBoss, buildFlyer, buildHeavy, buildHunter, buildMelee } from './characters';
 import { ENEMY_DEF } from './data';
@@ -29,7 +29,7 @@ export var G={
   drops:[],uiOpen:null,area:"lobby",questId:QUESTS[0].id,
   /* 任務流程：櫃台接任務（acceptedQuestId）同傳送點出發分開。
      只存記憶體、唔入 SAVE，重新整理 / 返大廳即清除，要重新接。 */
-  acceptedQuestId:null,teleporting:false,seed:0,
+  acceptedQuestId:null,teleporting:false,seed:0,mapOpen:false,
   time:0,kills:0,jaCount:0,wave:0,shake:0,hitstop:0,
   spawnQueue:[],spawnTimer:0,betweenTimer:0,bossSpawned:false,endTimer:0,victory:false,
   camYaw:0,camPitch:.32,lockTarget:null,lastAttackAt:-9,dragMode:false,lastLockTry:0,
@@ -105,6 +105,7 @@ export function clearEnemies(){enemies.forEach(function(e){scene.remove(e.grp)})
    波次/計時狀態、玩家武器視覺。唔清：大廳物件、玩家本體、存檔、
    G.drops（結算畫面要顯示，startQuest/enterLobby 先清）。 */
 export function clearQuestScene(keepLevel){
+  G.mapOpen=false;var fm=$("fullMapScr");if(fm)fm.classList.add("hidden");
   clearEnemies();clearPickups();clearFx();
   /* keepLevel：startQuest 生成地圖後 resetGame 用，唔清區塊物件/爆桶 */
   if(!keepLevel){clearBarrels();clearLevel()}
@@ -216,7 +217,7 @@ export function resetToTitle(){
   if(document.pointerLockElement)document.exitPointerLock();
   $("titleScr").classList.remove("hidden");
   ["hud","endScr","pauseScr","questScr","loadoutScr","bossbar",
-   "objective","seedLabel","minimap","acceptedQuest","interactPrompt",
+   "objective","seedLabel","minimap","fullMapScr","acceptedQuest","interactPrompt",
    "tInteract","camHint","lockmark"].forEach(function(id){
     $(id).classList.add("hidden")});
   $("objective").textContent="";$("seedLabel").textContent="";
@@ -269,7 +270,7 @@ export function startQuest(questId,seed){
   $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E / ←→</b> 轉鏡頭<br>"+
     "<b>左鍵</b> 普攻（手炮長按蓄力 / 光劍三段）・ <b>Tab/Z/滾輪</b> 切換武器 palette<br>"+
     "<b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> 備用能源罐<br>"+
-    "<b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3</div>";
+    "<b>M</b> 全地圖 ・ <b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3</div>";
   beginLevel();
   lockPointer();
   return true;
@@ -300,8 +301,34 @@ export function lockPointer(){
     if(G.mode==="playing"&&!document.pointerLockElement)enableDragMode();
   },700);
 }
+/* 全地圖（M）：任務中開圖即暫停（mode=paused，敵人/計時/特效停），
+   再按 M/Esc 或關閉掣先繼續。大廳/標題冇任務地圖，唔開。 */
+export function openFullMap(){
+  if(G.mode!=="playing"||!LEVEL.active)return false;
+  G.mapOpen=true;G.mode="paused";document.body.classList.remove("playing");
+  showCamHint(false);
+  $("fullMapScr").classList.remove("hidden");
+  drawFullMap();
+  if(document.pointerLockElement)document.exitPointerLock();
+  return true;
+}
+export function closeFullMap(){
+  if(!G.mapOpen)return false;
+  G.mapOpen=false;$("fullMapScr").classList.add("hidden");
+  if(G.mode==="paused"&&LEVEL.active){
+    G.mode="playing";document.body.classList.add("playing");
+    if(G.dragMode)showCamHint(true);
+    lockPointer();
+  }
+  return true;
+}
+export function toggleFullMap(){
+  if(G.mapOpen)return closeFullMap();
+  if(G.mode==="lobby"){showBanner("地圖","任務中先有地圖・接任務去傳送點出發",false,1600);return false}
+  return openFullMap();
+}
 export function pauseGame(){
-  if(G.mode!=="playing")return;G.mode="paused";document.body.classList.remove("playing");$("pauseScr").classList.remove("hidden");
+  if(G.mapOpen||G.mode!=="playing")return;G.mode="paused";document.body.classList.remove("playing");$("pauseScr").classList.remove("hidden");
   showCamHint(false);
   if(document.pointerLockElement)document.exitPointerLock();
 }

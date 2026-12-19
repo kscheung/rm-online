@@ -4,7 +4,7 @@ import { audioInit, toggleMute } from './audio';
 import { closePanels, tryInteract } from './lobby';
 import { normalAttackDown, normalAttackUp, tryDash, tryHeal, tryJump, tryPaletteIndex, trySkill, trySwitchPalette, useSubpalette } from './player';
 import { renderer } from './scene';
-import { G, enableDragMode, enterLobby, lockPointer, pauseGame, resumeGame, showCamHint, toggleSlowMotion, toggleTestMode } from './state';
+import { G, closeFullMap, enableDragMode, enterLobby, lockPointer, pauseGame, resumeGame, showCamHint, toggleFullMap, toggleSlowMotion, toggleTestMode } from './state';
 import { $, clamp } from './util';
 
 /* ================= INPUT ================= */
@@ -17,6 +17,8 @@ addEventListener("keydown",function(e){
   if(e.code==="F10"){e.preventDefault();toggleSlowMotion();return}
   if(G.mode==="title"&&(e.code==="Enter"||e.code==="Space")){enterLobby();return}
   if(G.mode==="over"&&e.code==="Enter"){enterLobby();return}
+  if(G.mapOpen&&(e.code==="KeyM"||e.code==="Escape")){closeFullMap();return}
+  if(e.code==="KeyM"&&(G.mode==="playing"||G.mode==="lobby")){toggleFullMap();return}
   if(e.code==="Escape"&&G.uiOpen){closePanels();return}
   if(e.code==="KeyP"||e.code==="Escape"){if(G.mode==="playing")pauseGame();else if(G.mode==="paused")resumeGame();return}
   if(G.mode==="lobby"&&!G.uiOpen){
@@ -41,7 +43,7 @@ addEventListener("keydown",function(e){
   if(e.code==="Digit0")useSubpalette(4);
   if(e.code==="KeyR")tryHeal();
   if(e.code==="KeyT")useSubpalette(0); /* T 保留做 subpalette 第一格別名 */
-  if(e.code==="KeyM")toggleMute();
+  if(e.code==="KeyN")toggleMute(); /* M 改做全地圖，靜音去 N */
 });
 addEventListener("keyup",function(e){keys[e.code]=false});
 addEventListener("blur",function(){keys={};mouseDragging=false;camDragId=null});
@@ -57,7 +59,8 @@ document.addEventListener("pointerlockchange",function(){
     lockActive=true;G.dragMode=false;showCamHint(false);
   }else{
     var wasLocked=lockActive;lockActive=false;
-    if(G.mode==="playing"){
+    if(G.mapOpen){/* 開全地圖主動退 lock，唔好彈暫停畫面 */}
+    else if(G.mode==="playing"){
       if(wasLocked)pauseGame(); /* player pressed Esc to leave the lock */
       else enableDragMode();    /* lock never engaged: drag-to-look */
     }
@@ -160,6 +163,8 @@ $("restartBtn1").addEventListener("click",function(){enterLobby(G.questId)});
 $("pauseLobbyBtn").addEventListener("click",enterLobby);
 $("pauseBtn").addEventListener("click",function(){if(G.mode==="playing")pauseGame()});
 $("muteBtn").addEventListener("click",function(){audioInit();toggleMute()});
+$("mapBtn").addEventListener("click",function(e){audioInit();toggleFullMap();e.currentTarget.blur()});
+$("fullMapClose").addEventListener("click",function(e){closeFullMap();e.currentTarget.blur()});
 /* 測試模式掣：大廳/任務 HUD 都㩒到（手機 touch 一樣）；㩒完 blur，
    避免之後㩒 Space 跳嗰陣 focus 喺掣上面再觸發一次 click */
 $("testModeBtn").addEventListener("click",function(e){audioInit();toggleTestMode();e.currentTarget.blur()});

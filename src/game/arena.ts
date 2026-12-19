@@ -9,6 +9,8 @@ export var ARENA=30; /* half-size of square arena */
 export var obstacles=[]; /* {x,z,r,h} */
 /* arena 全部物件入一個 group：大廳時成組收起，唔好露喺大廳周圍 */
 export var arenaGroup=new THREE.Group();scene.add(arenaGroup);
+/* arena 牆/樑淡出清單：擋視線時變透明，鏡頭唔郁 */
+export var arenaFadeables=[];
 (function buildArena(){
   /* floor: canvas panel texture, flat anime colors */
   var c=document.createElement("canvas");c.width=c.height=512;var g=c.getContext("2d");
@@ -31,6 +33,9 @@ export var arenaGroup=new THREE.Group();scene.add(arenaGroup);
   var wallC=0x33507e,trimC=0x19c8ff;
   function wall(x,z,ry,len){
     var w=new THREE.Group();w.position.set(x,0,z);w.rotation.y=ry;arenaGroup.add(w);
+    var horiz=Math.abs(Math.sin(ry))<.5;
+    arenaFadeables.push({grp:w,kind:'wall',opacity:.16,boxes:[horiz?
+      [x-len/2,0,z-.85,x+len/2,7.6,z+.85]:[x-.85,0,z-len/2,x+.85,7.6,z+len/2]]});
     part(w,box(len,7,1.2),wallC,0,3.5,0,{receive:true,ol:1.012});
     part(w,box(len,.7,1.5),0x1d3357,0,7.2,0,{ol:1.02});
     part(w,box(len,.35,.3),trimC,0,5.6,.72,{mat:glowMat(trimC,.95),outline:false,shadow:false});
@@ -55,6 +60,7 @@ export var arenaGroup=new THREE.Group();scene.add(arenaGroup);
   });
   [-22,22].forEach(function(z){
     var beam=new THREE.Group();beam.position.set(0,11.9,z);arenaGroup.add(beam);
+    arenaFadeables.push({grp:beam,kind:'beam',boxes:[[-23,9.2,z-.8,23,12.4,z+.8]]});
     part(beam,box(46,.9,1.4),0x27436e,0,0,0,{ol:1.015});
     part(beam,box(46,.3,.3),0xffb800,0,-.62,0,{ol:1.03});
     for(var i=-3;i<=3;i++){
@@ -64,8 +70,11 @@ export var arenaGroup=new THREE.Group();scene.add(arenaGroup);
   });
   /* wall pipes */
   [-ARENA+.4,ARENA-.4].forEach(function(z){
-    var pipe=part(arenaGroup,cyl(.42,.42,ARENA*2,12),0x8fa9c4,0,6.4,z,{rz:Math.PI/2,ol:1.03});
-    part(arenaGroup,cyl(.3,.3,ARENA*2,10),0xff7b3d,0,5.55,z,{rz:Math.PI/2,ol:1.04});
+    var pipes=new THREE.Group();arenaGroup.add(pipes);
+    part(pipes,cyl(.42,.42,ARENA*2,12),0x8fa9c4,0,6.4,z,{rz:Math.PI/2,ol:1.03});
+    part(pipes,cyl(.3,.3,ARENA*2,10),0xff7b3d,0,5.55,z,{rz:Math.PI/2,ol:1.04});
+    arenaFadeables.push({grp:pipes,kind:'wall',opacity:.16,
+      boxes:[[-ARENA,5,z-.55,ARENA,7,z+.55]]});
   });
 
   /* crates (cover) */

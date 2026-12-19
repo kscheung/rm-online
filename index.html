@@ -37,7 +37,8 @@
   </div></div>
 
   <div id="topbtns">
-    <button class="iconbtn" id="muteBtn" aria-label="靜音切換">♪</button>
+    <button class="iconbtn" id="mapBtn" aria-label="地圖" title="地圖 [M]">🗺</button>
+    <button class="iconbtn" id="muteBtn" aria-label="靜音切換" title="靜音 [N]">♪</button>
     <button class="iconbtn" id="pauseBtn" aria-label="暫停">Ⅱ</button>
   </div>
 
@@ -67,7 +68,7 @@
     <b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E / ←→</b> 轉鏡頭<br>
     <b>左鍵</b> 普攻（手炮長按蓄力 / 光劍三段）・ <b>Tab/Z/滾輪</b> 切換武器 palette<br>
     <b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> 備用能源罐<br>
-    <b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3
+    <b>M</b> 全地圖 ・ <b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3
   </div></div>
 
   <div id="acceptedQuest" class="panel hidden"><div><span class="aq-kicker">已接任務 ACCEPTED</span><b id="acceptedQuestName"></b><span>前往傳送點出發 🌀</span></div></div>
@@ -92,7 +93,7 @@
     <div class="kicker">MECHA HUNTERS ・ 緊急任務</div>
     <h1>冰原工廠<br><span class="y">討伐作戰</span></h1>
     <div class="sub">大廳接任務、傳送出發嘅任務副本式單人戰鬥 Prototype。<br>
-    先入獵人總部大廳櫃台接任務，再去傳送點出發，探索 <b style="color:#ffd83d">7 個區域</b>（每次組合唔同），逐區清除感染機械體開閘，最後討伐大型暴走機械體「冰原企鵝」，掉裝備同技能返大廳換裝、配 palette 再出擊！</div>
+    先入獵人總部大廳櫃台接任務，再去傳送點出發，探索 <b style="color:#ffd83d">大型分支地圖</b>（每次組合唔同），自選次序收集 3 個核心開啟 Boss 閘，最後討伐大型暴走機械體「冰原企鵝」，掉裝備同技能返大廳換裝、配 palette 再出擊！</div>
     <div class="controls">
       <div><span>移動 / 鏡頭</span><b>WASD + 拖動滑鼠 / Q·E</b></div>
       <div><span>普通攻擊（手炮長按蓄力 / 光劍三段）</span><b>左鍵</b></div>
@@ -102,11 +103,22 @@
       <div><span>Dash 閃避（無敵幀）/ 跳</span><b>Shift / Space</b></div>
       <div><span>大廳互動（接任務 / 換裝 / palette 設定）</span><b>行近㩒 E</b></div>
       <div><span>備用能源罐回復</span><b>R</b></div>
+      <div><span>全地圖（只顯示已探索區域）</span><b>M</b></div>
       <div><span>測試模式（無敵・WE 無限）/ 慢動作 x0.3</span><b>F9 或 ` / F10</b></div>
     </div>
     <div class="sub" style="font-size:12.5px">💡 攻擊後啱 Timing 再攻擊觸發 <b style="color:#ffd83d">精準連擊</b>，傷害 ×1.5＋回能。普通攻擊命中回復 Weapon Energy。手機可用虛擬搖桿＋按鈕遊玩。</div>
     <button class="bigbtn" id="startBtn">▶ 入獵人總部 ENTER HQ</button>
     <div class="fineprint">原創 Prototype，角色與敵人均為程式生成嘅原創低多邊形模型。點擊出擊後會嘗試鎖定滑鼠控制鏡頭；如果瀏覽器唔容許鎖定，按住滑鼠拖動（或 Q/E、方向鍵）一樣可以轉鏡頭。Esc / P 暫停。</div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="fullMapScr">
+  <div class="card map-card">
+    <div class="map-head"><div><div class="kicker">MAP</div><h1>地圖</h1></div>
+    <button class="iconbtn" id="fullMapClose" aria-label="關閉地圖">✕</button></div>
+    <canvas id="fullmap" width="720" height="560" aria-label="已探索區域全地圖"></canvas>
+    <div class="map-legend"><span class="lg-core">◆</span> 核心未收集　<span class="lg-core-done">◇</span> 核心已收集　<span class="lg-chest">🎁</span> 寶箱未開　<span class="lg-chest-done">▣</span> 寶箱已開　<span class="lg-player">➤</span> 玩家</div>
+    <div class="fineprint">只顯示已到達過嘅區域。開圖時任務暫停，敵人同計時唔會郁。按 M / Esc 關閉。</div>
   </div>
 </div>
 

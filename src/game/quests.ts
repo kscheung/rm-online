@@ -8,9 +8,10 @@
    （arena.ts / characters.ts 程序生成）；新地圖 / 新 Boss 外觀要
    另外加 builder，再喺度引用佢嘅 type。
    - id：唯一，唔好改舊 id（存檔用 id 記完成次數）
-   - level.enemyBonus：模組區塊關卡（level.ts）中段每區額外敵人數；
-     地圖 = 起點區 + 隨機中段 4 區 + 精英守門區 + Boss 區，
-     第一區固定形狀零怪物；之後每區清敵開閘，種子決定組合/形狀/拼接
+   - level.enemyBonus：圖狀關卡（level.ts）每個戰鬥區額外敵人數；
+     地圖 = 12 區節點/邊圖（分支、環路/捷徑、可選寶箱區），
+     第一區固定形狀零怪物；收集 3 個核心先開 Boss 閘，
+     種子決定形狀/鏡像/捷徑/寶箱位/核心分佈
    - boss.stats：任務層覆寫 Boss 數值（hp / speed / dmgMult），
      唔填就用 data.ts ENEMY_DEF.boss 預設；boss.variant 揀
      Boss 配色變體（characters.ts buildBoss）；map.theme 揀
@@ -29,7 +30,7 @@ export var QUESTS=[
   {
     id:"ice-factory",
     name:"冰原工廠討伐作戰",
-    desc:"探索 7 個區域（每次組合唔同），逐區清除感染機械體開閘，最後討伐大型暴走機械體「冰原企鵝・GLACIER PENGUIN」（弱點：電屬性 ⚡）。",
+    desc:"探索大型分支地圖（每次組合唔同），自選次序收集 3 個核心開啟 Boss 閘，最後討伐大型暴走機械體「冰原企鵝・GLACIER PENGUIN」（弱點：電屬性 ⚡）。",
     recommendedLevel:1,
     map:{id:"ice-factory-arena",name:"冰原工廠"},
     level:{enemyBonus:0},
@@ -49,13 +50,13 @@ export var QUESTS=[
       consumablePool:["capsule"],
       consumableRates:{default:.3,heavy:.5}
     },
-    rank:{sTime:420,sHpRatio:.45,aTime:540,bTime:720},
+    rank:{sTime:540,sHpRatio:.45,aTime:690,bTime:900},
     unlock:{requiresQuest:null}
   },
   {
     id:"furnace-factory",
     name:"熔爐工廠討伐作戰",
-    desc:"探索 7 個區域（每次組合唔同，敵機更密），逐區清除強化感染機械體開閘，最後討伐大型暴走機械體「熔爐雄獅・FURNACE LION」（弱點：冰屬性 ❄，抗電）。出擊前記得將冰結散射配入 Palette！",
+    desc:"探索大型分支地圖（每次組合唔同，敵機更密），自選次序收集 3 個核心開啟 Boss 閘，最後討伐大型暴走機械體「熔爐雄獅・FURNACE LION」（弱點：冰屬性 ❄，抗電）。出擊前記得將冰結散射配入 Palette！",
     recommendedLevel:2,
     map:{id:"furnace-factory-arena",name:"熔爐工廠",theme:"furnace"},
     level:{enemyBonus:1},
@@ -78,7 +79,7 @@ export var QUESTS=[
       consumablePool:["capsule"],
       consumableRates:{default:.3,heavy:.5}
     },
-    rank:{sTime:450,sHpRatio:.45,aTime:570,bTime:750},
+    rank:{sTime:570,sHpRatio:.45,aTime:720,bTime:930},
     unlock:{requiresQuest:"ice-factory"}
   }
 ];
