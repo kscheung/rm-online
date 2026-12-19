@@ -152,10 +152,11 @@ export function enterLobby(){
   setLobbyVisible(true);G.area="lobby";G.mode="lobby";G.uiOpen=null;
   document.body.classList.add("playing");document.body.classList.add("lobby");showCamHint(false);
   if(document.pointerLockElement)document.exitPointerLock();
-  P.x=0;P.y=0;P.z=4;P.vx=P.vy=P.vz=0;P.ry=Math.PI;P.tanks=2;
+  /* 西端傳送台出生，面向東望中央大道（任務櫃台左前、換裝終端右前） */
+  P.x=-21.5;P.y=0;P.z=0;P.vx=P.vy=P.vz=0;P.ry=Math.PI/2;P.tanks=2;
   P.charging=false;P.chargeT=0;P.saberStage=0;P.saberCd=0;P.dashCd=0;
   P.iframes=0;P.dead=false;P.hurtT=0;P.healT=0;
-  G.camYaw=0;G.camPitch=.3;G.shake=0;G.hitstop=0;G.lockTarget=null;
+  G.camYaw=-Math.PI/2;G.camPitch=.3;G.shake=0;G.hitstop=0;G.lockTarget=null;
   hero.grp.visible=true;hero.grp.rotation.set(0,P.ry,0);
   hero.grp.position.set(P.x,0,P.z);
   applyEquipment(true);
@@ -166,8 +167,8 @@ export function enterLobby(){
   $("waveLabel").textContent="獵人總部 HUNTER HQ";
   $("remainLabel").textContent="任務";$("killLabel").textContent="已完成";
   $("remainNum").textContent="—";$("timerNum").textContent="--:--";
-  $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E</b> 轉鏡頭<br>行近櫃台㩒 <b>E</b> 互動 ・ 中間接任務 ・ 左邊換裝<br><b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3</div>";
-  showBanner("獵人總部","去任務櫃台接任務 ・ 換裝終端換裝",false,2200);
+  $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E</b> 轉鏡頭<br>行近櫃台㩒 <b>E</b> 互動 ・ 西端接任務 / 換裝 ・ 大道東面商店街籌備中<br><b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3</div>";
+  showBanner("獵人總部","左前任務櫃台接任務 ・ 右前換裝終端 ・ 大道東面商店街",false,2200);
   updateHUD(true);
 }
 export function resetGame(){

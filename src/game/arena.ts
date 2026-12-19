@@ -7,6 +7,8 @@ import { rand } from './util';
 /* ================= ARENA: factory base ================= */
 export var ARENA=30; /* half-size of square arena */
 export var obstacles=[]; /* {x,z,r,h} */
+/* arena 全部物件入一個 group：大廳時成組收起，唔好露喺大廳周圍 */
+export var arenaGroup=new THREE.Group();scene.add(arenaGroup);
 (function buildArena(){
   /* floor: canvas panel texture, flat anime colors */
   var c=document.createElement("canvas");c.width=c.height=512;var g=c.getContext("2d");
@@ -19,16 +21,16 @@ export var obstacles=[]; /* {x,z,r,h} */
   }
   var ftex=new THREE.CanvasTexture(c);ftex.wrapS=ftex.wrapT=THREE.RepeatWrapping;ftex.repeat.set(6,6);ftex.colorSpace=THREE.SRGBColorSpace;
   var floor=new THREE.Mesh(new THREE.PlaneGeometry(ARENA*2+4,ARENA*2+4),new THREE.MeshToonMaterial({map:ftex,gradientMap:gradientMap}));
-  floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+  floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;arenaGroup.add(floor);
   /* center emblem ring + hazard ring */
   var ring=new THREE.Mesh(new THREE.RingGeometry(5.4,6.1,48),new THREE.MeshBasicMaterial({color:0xffd83d,side:THREE.DoubleSide}));
-  ring.rotation.x=-Math.PI/2;ring.position.y=.02;scene.add(ring);
+  ring.rotation.x=-Math.PI/2;ring.position.y=.02;arenaGroup.add(ring);
   var ring2=new THREE.Mesh(new THREE.RingGeometry(2.2,2.55,40),new THREE.MeshBasicMaterial({color:0x19c8ff,side:THREE.DoubleSide}));
-  ring2.rotation.x=-Math.PI/2;ring2.position.y=.02;scene.add(ring2);
+  ring2.rotation.x=-Math.PI/2;ring2.position.y=.02;arenaGroup.add(ring2);
 
   var wallC=0x33507e,trimC=0x19c8ff;
   function wall(x,z,ry,len){
-    var w=new THREE.Group();w.position.set(x,0,z);w.rotation.y=ry;scene.add(w);
+    var w=new THREE.Group();w.position.set(x,0,z);w.rotation.y=ry;arenaGroup.add(w);
     part(w,box(len,7,1.2),wallC,0,3.5,0,{receive:true,ol:1.012});
     part(w,box(len,.7,1.5),0x1d3357,0,7.2,0,{ol:1.02});
     part(w,box(len,.35,.3),trimC,0,5.6,.72,{mat:glowMat(trimC,.95),outline:false,shadow:false});
@@ -44,7 +46,7 @@ export var obstacles=[]; /* {x,z,r,h} */
 
   /* corner pillars + overhead gantry beams + hanging lamps */
   [[-22,-22],[22,-22],[-22,22],[22,22]].forEach(function(p){
-    var pil=new THREE.Group();pil.position.set(p[0],0,p[1]);scene.add(pil);
+    var pil=new THREE.Group();pil.position.set(p[0],0,p[1]);arenaGroup.add(pil);
     part(pil,cyl(1.15,1.35,11,10),0x3d639b,0,5.5,0,{receive:true});
     part(pil,cyl(1.5,1.5,.7,10),0xffb800,0,.35,0);
     part(pil,cyl(1.32,1.32,.45,10),trimC,0,8.6,0,{mat:glowMat(trimC,.9),outline:false,shadow:false});
@@ -52,7 +54,7 @@ export var obstacles=[]; /* {x,z,r,h} */
     obstacles.push({x:p[0],z:p[1],r:1.75,h:11,grp:pil,kind:'pillar'});
   });
   [-22,22].forEach(function(z){
-    var beam=new THREE.Group();beam.position.set(0,11.9,z);scene.add(beam);
+    var beam=new THREE.Group();beam.position.set(0,11.9,z);arenaGroup.add(beam);
     part(beam,box(46,.9,1.4),0x27436e,0,0,0,{ol:1.015});
     part(beam,box(46,.3,.3),0xffb800,0,-.62,0,{ol:1.03});
     for(var i=-3;i<=3;i++){
@@ -62,15 +64,15 @@ export var obstacles=[]; /* {x,z,r,h} */
   });
   /* wall pipes */
   [-ARENA+.4,ARENA-.4].forEach(function(z){
-    var pipe=part(scene,cyl(.42,.42,ARENA*2,12),0x8fa9c4,0,6.4,z,{rz:Math.PI/2,ol:1.03});
-    part(scene,cyl(.3,.3,ARENA*2,10),0xff7b3d,0,5.55,z,{rz:Math.PI/2,ol:1.04});
+    var pipe=part(arenaGroup,cyl(.42,.42,ARENA*2,12),0x8fa9c4,0,6.4,z,{rz:Math.PI/2,ol:1.03});
+    part(arenaGroup,cyl(.3,.3,ARENA*2,10),0xff7b3d,0,5.55,z,{rz:Math.PI/2,ol:1.04});
   });
 
   /* crates (cover) */
   var crateSpots=[[-13,-9,0],[13,-12,1],[-15,10,1],[15,9,0],[0,-19,0],[-8,19,1],[9,18,0],[0,0,0]];
   crateSpots.forEach(function(s,idx){
     if(idx===7)return;
-    var grp=new THREE.Group();grp.position.set(s[0],0,s[1]);grp.rotation.y=rand(0,Math.PI);scene.add(grp);
+    var grp=new THREE.Group();grp.position.set(s[0],0,s[1]);grp.rotation.y=rand(0,Math.PI);arenaGroup.add(grp);
     var cols=[0x2e9e6b,0xe08a2e,0x3d7bd6,0x7a5fd0];
     part(grp,box(2.6,2.6,2.6),cols[idx%4],0,1.3,0,{receive:true});
     part(grp,box(2.75,.4,2.75),0x22334f,0,2.45,0);
@@ -83,7 +85,7 @@ export var obstacles=[]; /* {x,z,r,h} */
   for(var i=0;i<16;i++){
     var a=i/16*Math.PI*2+rand(-.1,.1),r=rand(58,86);
     var tx=Math.cos(a)*r,tz=Math.sin(a)*r,th=rand(14,34);
-    var tower=new THREE.Group();tower.position.set(tx,0,tz);scene.add(tower);
+    var tower=new THREE.Group();tower.position.set(tx,0,tz);arenaGroup.add(tower);
     part(tower,box(rand(8,14),th,rand(8,14)),0x2a4d80,0,th/2,0,{outline:false,shadow:false});
     part(tower,cyl(1.1,1.4,th*.55,10),0x3a639b,rand(-3,3),th+th*.24,0,{outline:false,shadow:false});
     part(tower,sph(.55,10,8),0xff4757,0,th+th*.52,0,{mat:glowMat(0xff4757,.95),outline:false,shadow:false});
@@ -91,7 +93,7 @@ export var obstacles=[]; /* {x,z,r,h} */
   }
   /* ground apron beyond walls */
   var apron=new THREE.Mesh(new THREE.CircleGeometry(190,40),toon(0x7db8dd));
-  apron.rotation.x=-Math.PI/2;apron.position.y=-.06;scene.add(apron);
+  apron.rotation.x=-Math.PI/2;apron.position.y=-.06;arenaGroup.add(apron);
 })();
 
 /* explosive barrels */

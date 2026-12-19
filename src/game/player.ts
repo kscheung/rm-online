@@ -8,7 +8,7 @@ import { fireProjectile, lockRing, screenFlash, showJAPop, spawnArc, spawnBolt, 
 import { updateHUD } from './hud';
 import { updateGlbHero } from './glbHunter';
 import { joyVec, keys, updateKeyboardCamera } from './input';
-import { LOBBY_BOUNDS } from './lobby';
+import { LOBBY_BOUNDS, lobbyColliders } from './lobby';
 import { SAVE, consumeItem, consumableCount, currentPalette, currentWeaponItem, setActivePalette, skillUnlocked, switchPalette } from './save';
 import { SKILL_BY_ID } from './skills';
 import { camera } from './scene';
@@ -349,6 +349,32 @@ export function updatePlayer(dt){
     P.z=clamp(P.z,LOBBY_BOUNDS.zMin,LOBBY_BOUNDS.zMax);
   }else{
     P.x=clamp(P.x,-ARENA+.8,ARENA-.8);P.z=clamp(P.z,-ARENA+.8,ARENA-.8);
+  }
+  if(G.area==="lobby"){
+    /* 大廳傢俬碰撞：圓（r=.55）對 AABB 推開，唔穿櫃台/終端/全息台/柱；
+       跳到高過物件頂就唔擋（可以跳上櫃台邊）。行兩次解角位。 */
+    for(var ci2=0;ci2<2;ci2++)lobbyColliders.forEach(function(c){
+      if(P.y>c.h-.25)return;
+      var nx=clamp(P.x,c.x0,c.x1),nz=clamp(P.z,c.z0,c.z1);
+      var dx2=P.x-nx,dz2=P.z-nz,d2=Math.hypot(dx2,dz2);
+      if(d2>=.55)return;
+      if(d2>.001){P.x=nx+dx2/d2*.55;P.z=nz+dz2/d2*.55}
+      else{ /* 中心入咗盒：由最淺出口試起，揀第一個出到界內兼清得開嘅，
+               免推去牆邊夾住（櫃台北面/長椅西面嗰啲窄縫） */
+        var exits=[
+          {d:P.x-c.x0,x:c.x0-.55,z:P.z},{d:c.x1-P.x,x:c.x1+.55,z:P.z},
+          {d:P.z-c.z0,x:P.x,z:c.z0-.55},{d:c.z1-P.z,x:P.x,z:c.z1+.55}
+        ].sort(function(a,b){return a.d-b.d});
+        for(var ei=0;ei<exits.length;ei++){
+          var ex=clamp(exits[ei].x,-LOBBY_BOUNDS.x,LOBBY_BOUNDS.x);
+          var ez=clamp(exits[ei].z,LOBBY_BOUNDS.zMin,LOBBY_BOUNDS.zMax);
+          var qx=clamp(ex,c.x0,c.x1),qz=clamp(ez,c.z0,c.z1);
+          if(Math.hypot(ex-qx,ez-qz)>=.54||ei===exits.length-1){P.x=ex;P.z=ez;break}
+        }
+      }
+    });
+    P.x=clamp(P.x,-LOBBY_BOUNDS.x,LOBBY_BOUNDS.x);
+    P.z=clamp(P.z,LOBBY_BOUNDS.zMin,LOBBY_BOUNDS.zMax);
   }
   if(G.area!=="lobby")obstacles.forEach(function(o){
     if(P.y>o.h-.4)return;

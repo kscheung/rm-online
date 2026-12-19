@@ -1,6 +1,6 @@
 // @ts-nocheck
 // 由單檔 prototype 機械拆分而來，行為與原版一致；型別逐步補上。
-import { ARENA, obstacles, spawnBarrels } from './arena';
+import { ARENA, arenaGroup, obstacles, spawnBarrels } from './arena';
 import { SFX } from './audio';
 import { updateEnemy } from './enemies';
 import { arcs, beams, bolts, dmgNums, ghosts, lockRing, parts, projectiles, showBanner, spawnDmgNum, telegraph, updateArcs, updateBeams, updateBolts, updateDmgNums, updateGhosts, updateParticles, wavesFx } from './fx';
@@ -9,7 +9,7 @@ import { pickups } from './lobby';
 import { frameHUD, updateHUD } from './hud';
 import { glbInfo, isGlbActive } from './glbHunter';
 import { updateKeyboardCamera } from './input';
-import { bindLobbyUI, lobbyFadeables, openLoadout, renderLoadout, updateInteract, updatePickups } from './lobby';
+import { LOBBY_BOUNDS, LOBBY_WALL_BOXES, STATIONS, bindLobbyUI, lobbyColliders, lobbyFadeables, lobbyGroup, openLoadout, renderLoadout, updateInteract, updateLobbyFx, updatePickups } from './lobby';
 import { animateHero, updateLock, updatePlayer } from './player';
 import { updateProjectiles, updateShockwaves } from './projectiles';
 import { camera, renderer, scene } from './scene';
@@ -73,9 +73,14 @@ export function camWallDist(ox,oy,oz,dx,dy,dz){
     if(t>=0&&t<best)best=t;
   }
   if(G.area==="lobby"){
-    /* 大廳背牆板係邊界，照舊拉近；櫃台等室內物件行淡出（見下） */
-    var t4=rayAABB(ox,oy,oz,dx,dy,dz,[-12.8,-m,-11.9-m, 12.8,6.8+m,-11.3+m]);
-    if(t4>=0&&t4<best)best=t4;
+    /* 大廳四面高牆係邊界，照舊拉近+抬高；櫃台/店面/上層走廊/
+       橫幅等室內物件行淡出（見下） */
+    for(var wi=0;wi<LOBBY_WALL_BOXES.length;wi++){
+      var wb=LOBBY_WALL_BOXES[wi];
+      var tw=rayAABB(ox,oy,oz,dx,dy,dz,
+        [wb[0]-m,wb[1]-m,wb[2]-m,wb[3]+m,wb[4]+m,wb[5]+m]);
+      if(tw>=0&&tw<best)best=tw;
+    }
   }
   return best;
 }
@@ -337,6 +342,7 @@ export function loop(now){
       frameHUD(dt);
     }else if(G.mode==="lobby"){
       if(!G.uiOpen){updateKeyboardCamera(rawDt);updatePlayer(dt)}
+      updateLobbyFx(dt);
       updateInteract();
       frameHUD(dt);
     }else if(G.mode==="ending"){
@@ -384,7 +390,9 @@ window.__RM_TEST__={G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_
   unequipSlot:unequipSlot,openLoadout:openLoadout,renderLoadout:renderLoadout,
   scene:scene,hero:hero,camera:camera,updateCamera:updateCamera,ANIM:ANIM,glbInfo:glbInfo,
   camObstacleDist:camObstacleDist,camWallDist:camWallDist,
-  fadeState:fadeState,updateOcclusionFade:updateOcclusionFade,animateHero:animateHero,updatePlayer:updatePlayer,renderer:renderer,loop:loop,
+  fadeState:fadeState,updateOcclusionFade:updateOcclusionFade,
+  lobby:{group:lobbyGroup,colliders:lobbyColliders,fadeables:lobbyFadeables,
+    stations:STATIONS,bounds:LOBBY_BOUNDS,wallBoxes:LOBBY_WALL_BOXES,arenaGroup:arenaGroup},animateHero:animateHero,updatePlayer:updatePlayer,renderer:renderer,loop:loop,
   fx:{projectiles:projectiles,wavesFx:wavesFx,arcs:arcs,bolts:bolts,beams:beams,
     ghosts:ghosts,parts:parts,dmgNums:dmgNums,telegraph:telegraph,lockRing:lockRing},
   barrels:function(){return barrels},pickups:function(){return pickups},
