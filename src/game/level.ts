@@ -1,13 +1,15 @@
 // @ts-nocheck
-/* ================= 大型圖狀探索關卡 =================
-   12 個區域以節點/邊圖連接，唔係線性順序：固定出發區（零怪）→
-   中樞分左右分支，分支之間有環路/捷徑，另有可選死路寶箱區。
-   普通連接全部開放，玩家可自選次序、返轉頭、繞路或跳過可選區；
-   只有 Boss 閘封鎖，要收集分佈喺分支嘅 3 個核心先開。
+/* ================= 圖狀探索關卡（按任務分級） =================
+   LEVEL_PROFILES 按任務揀複雜度：冰原 simple 8 區/2 核心，
+   熔爐 complex 12 區/3 核心，將來新任務加 profile 就得。
+   區域以節點/邊圖連接，唔係線性順序：固定出發區（零怪）→
+   中樞分左右分支；complex 另有環路/捷徑同可選死路寶箱區。
+   普通連接全部開放，玩家可自選次序、返轉頭或繞路；
+   只有 Boss 閘封鎖，要收集分佈喺分支嘅核心先開。
    核心裝置有護盾，清晒所在區敵機先可以行近收集。
    遊戲內唔顯示區域名、走法提示或區域數字；小地圖只畫到達過
-   嘅區域，未到達完全唔顯示。種子決定區塊形狀/鏡像、捷徑邊
-   開關、寶箱區位置同 3 個核心喺 4 個候選區入面嘅分佈；
+   嘅區域，未到達完全唔顯示。種子決定區塊形狀/鏡像，complex
+   另決定捷徑邊開關、寶箱區位置同核心喺候選區入面嘅分佈；
    規劃器驗證圖連通、核心可達、Boss 閘前可達同 footprint 唔重疊。
    區塊本地座標 u=左右、v=由南向北；footprint 係矩形聯集，
    多出口、牆身、碰撞、小地圖 union 全部跟呢組矩形行。
@@ -84,6 +86,44 @@ export var REWARD_ATTACHMENTS=[
   {gx:-2,gy:3,to:"west3"},{gx:2,gy:3,to:"east3"}
 ];
 
+/* 簡單版（冰原）：8 區、左右各一條短分支、2 核心、無寶箱死路，
+   開局敵少同弱（中樞/分支入口零重炮台，核心區/閘前各最多 1 隻）。
+   節點可覆寫 mix/minHeavy，唔使改 SECTION_DEFS。 */
+export var SIMPLE_GRAPH_NODES=[
+  {key:"start",role:"start",gx:0,gy:0,count:0,layouts:["start"]},
+  {key:"hub",role:"hub",gx:0,gy:1,count:2,layouts:["open","swarm"],
+   mix:[.75,.25,0],minHeavy:0},
+  {key:"west1",role:"branch",gx:-1,gy:1,count:3,layouts:["open","depot","cover"],
+   mix:[.67,.33,0],minHeavy:0},
+  {key:"east1",role:"branch",gx:1,gy:1,count:3,layouts:["depot","open","cover"],
+   mix:[.67,.33,0],minHeavy:0},
+  {key:"west2",role:"core",gx:-1,gy:2,count:4,coreCandidate:true,
+   layouts:["cover","swarm","open"],mix:[.5,.25,.25],minHeavy:1},
+  {key:"east2",role:"core",gx:1,gy:2,count:4,coreCandidate:true,
+   layouts:["swarm","cover","open"],mix:[.5,.25,.25],minHeavy:1},
+  {key:"gate",role:"gate",gx:0,gy:2,count:5,layouts:["elite"],
+   mix:[.6,.2,.2],minHeavy:1},
+  {key:"boss",role:"boss",gx:0,gy:3,count:0,layouts:["boss"]}
+];
+export var SIMPLE_GRAPH_EDGES=[
+  ["start","hub","main"],["hub","west1","main"],["hub","east1","main"],
+  ["west1","west2","main"],["east1","east2","main"],
+  ["west2","gate","main"],["east2","gate","main"],
+  ["gate","boss","boss"]
+];
+/* 地圖複雜度 profile registry：quest.level.profile 揀。
+   加新複雜度 = 加一筆（節點/邊/核心數/最少環路/捷徑移除數）。 */
+export var LEVEL_PROFILES={
+  simple:{id:"simple",nodes:SIMPLE_GRAPH_NODES,edges:SIMPLE_GRAPH_EDGES,
+    rewardAttachments:[],coreTotal:2,minCycles:1,removeShortcuts:[0,0]},
+  complex:{id:"complex",nodes:GRAPH_NODES,edges:GRAPH_EDGES,
+    rewardAttachments:REWARD_ATTACHMENTS,coreTotal:CORE_TOTAL,
+    minCycles:2,removeShortcuts:[1,2]}
+};
+export function levelProfile(id){
+  return LEVEL_PROFILES[id]||LEVEL_PROFILES.complex;
+}
+
 /* 方向：0 北 1 東 2 南 3 西；forward / right 單位向量 */
 export var DIRS=[{x:0,z:-1,name:"北",arrow:"↑"},{x:1,z:0,name:"東",arrow:"→"},
   {x:0,z:1,name:"南",arrow:"↓"},{x:-1,z:0,name:"西",arrow:"←"}];
@@ -97,7 +137,7 @@ function dirTheta(h){var f=DIRS[h];return Math.atan2(-f.x,-f.z)}
 function shapeFor(def,kind,mirror,portals){
   var s=mirror<0?-1:1,rects,mainWidth=36,depth=48,name=kind;
   switch(kind){
-    case "startFixed":rects=[[-18,0,18,40]];mainWidth=36;depth=40;name="固定出發區";break;
+    case "startFixed":rects=[[-15,0,15,28]];mainWidth=30;depth=28;name="固定出發區";break; /* 出發區唔出怪，縮細做 30x28（舊 36x40） */
     case "bossWide":rects=[[-21,0,21,48]];mainWidth=42;name="寬決戰場";break;
     case "wideOffset":rects=[[-21,0,21,48]];mainWidth=42;name="寬區";break;
     case "lAlcove":rects=[[-13,0,13,48],s>0?[13,16,24,48]:[-24,16,-13,48]];
@@ -136,7 +176,7 @@ export var LEVEL={active:false,seed:0,questId:null,sections:[],current:0,
   xHalf:LEVEL_X_HALF,xMin:0,xMax:0,zMin:0,zMax:0,spawn:{x:0,z:0},
   totalEnemies:0,meshCount:0,bossTimer:0,objectiveSig:"",showAll:false,
   wallBoxes:[],wallFadeables:[],turns:0,headings:[],mapTimer:0,edges:[],coresCollected:0,
-  coresTotal:CORE_TOTAL,bossGateOpen:false,bossGate:null,
+  coresTotal:CORE_TOTAL,bossGateOpen:false,bossGateSealed:false,bossGate:null,
   removedShortcuts:[],rewardKind:null,validation:null};
 export var levelColliders=[]; /* 世界 AABB（窄橋深坑等） */
 
@@ -201,10 +241,10 @@ export function validatePlan(plan){
     if(k!=="boss"&&!seen[k])errors.push("preBossUnreachable:"+k);
   });
   plan.cores.forEach(function(k){if(!seen[k])errors.push("coreUnreachable:"+k)});
-  if(plan.cores.length!==CORE_TOTAL)errors.push("coreCount:"+plan.cores.length);
+  if(plan.cores.length!==(plan.coreTotal||CORE_TOTAL))errors.push("coreCount:"+plan.cores.length);
   if(!seen.gate)errors.push("gateUnreachable");
   var cycles=plan.edges.length-keys.length+1;
-  if(cycles<2)errors.push("cycles:"+cycles);
+  if(cycles<(plan.minCycles==null?2:plan.minCycles))errors.push("cycles:"+cycles);
   var overlap=false;
   for(var a=0;a<plan.sections.length&&!overlap;a++)
     for(var b=a+1;b<plan.sections.length&&!overlap;b++)
@@ -220,30 +260,33 @@ export function validatePlan(plan){
 }
 /* 圖規劃：種子揀寶箱位、核心分佈、捷徑開關、佈局同鏡像。
    捷徑關閉要過 validatePlan 先接受，唔合格重抽；全開係 fallback。 */
-export function planLevel(seed){
+export function planLevel(seed,profileId){
+  var profile=levelProfile(profileId);
   var rng=makeRng(seed);
-  var rewardAt=REWARD_ATTACHMENTS[Math.floor(rng()*REWARD_ATTACHMENTS.length)];
-  var cores=shuffleWith(rng,GRAPH_NODES.filter(function(n){
-    return n.coreCandidate}).map(function(n){return n.key})).slice(0,CORE_TOTAL);
-  var rewardKind=rng()<.5?"equipment":"capsules";
+  var rewardAt=profile.rewardAttachments.length?
+    profile.rewardAttachments[Math.floor(rng()*profile.rewardAttachments.length)]:null;
+  var cores=shuffleWith(rng,profile.nodes.filter(function(n){
+    return n.coreCandidate}).map(function(n){return n.key})).slice(0,profile.coreTotal);
+  var rewardKind=rewardAt?(rng()<.5?"equipment":"capsules"):null;
   var layoutPick={},mirrors={};
-  GRAPH_NODES.forEach(function(n){
+  profile.nodes.forEach(function(n){
     layoutPick[n.key]=n.layouts[Math.floor(rng()*n.layouts.length)];
     mirrors[n.key]=(n.key==="start"||n.key==="boss")?1:(rng()<.5?-1:1);
   });
   function buildPlan(removed){
-    var nodes=GRAPH_NODES.map(function(n){
-      var c=n.key==="reward"?{gx:rewardAt.gx,gy:rewardAt.gy}:n;
+    var nodes=profile.nodes.map(function(n){
+      var c=n.key==="reward"&&rewardAt?{gx:rewardAt.gx,gy:rewardAt.gy}:n;
       return{key:n.key,role:n.role,gx:c.gx,gy:c.gy,count:n.count,
+        mix:n.mix||null,minHeavy:n.minHeavy,
         coreCandidate:!!n.coreCandidate,hasCore:cores.indexOf(n.key)>=0,
         reward:n.key==="reward",layoutId:layoutPick[n.key],
         mirror:mirrors[n.key]};
     });
     var byKey={};nodes.forEach(function(n){byKey[n.key]=n});
-    var edges=GRAPH_EDGES.filter(function(e){
+    var edges=profile.edges.filter(function(e){
       return removed.indexOf(e[0]+"|"+e[1])<0;
     }).map(function(e){return{a:e[0],b:e[1],kind:e[2]}});
-    edges.push({a:rewardAt.to,b:"reward",kind:"optional"});
+    if(rewardAt)edges.push({a:rewardAt.to,b:"reward",kind:"optional"});
     /* 邊幾何：連接點係兩格中心中點，heading 由 a 去 b */
     edges.forEach(function(e){
       var A=byKey[e.a],B=byKey[e.b];
@@ -257,7 +300,7 @@ export function planLevel(seed){
     var sections=nodes.map(function(n,index){
       var def=SECTION_BY_ID[n.layoutId];
       var centerX=n.gx*GRAPH_PITCH,centerZ=-n.gy*GRAPH_PITCH;
-      var origin={x:centerX,z:centerZ+(n.role==="start"?16:24)};
+      var origin={x:centerX,z:centerZ+(n.role==="start"?4:24)}; /* 出發區 depth28，北邊貼格邊接中樞 */
       var portals=[];
       edges.forEach(function(e){
         var other=null,heading=null;
@@ -275,6 +318,7 @@ export function planLevel(seed){
       return{key:n.key,id:n.key,index:index,role:n.role,def:def,
         layoutId:n.layoutId,gx:n.gx,gy:n.gy,count:n.count,
         coreCandidate:n.coreCandidate,hasCore:n.hasCore,reward:n.reward,
+        mix:n.mix,minHeavy:n.minHeavy,
         shape:shape,shapeKind:shape.kind,shapeName:shape.name,
         mirror:n.mirror,heading:0,exitHeading:0,portals:portals,
         neighbors:portals.map(function(p){return p.to}),
@@ -288,7 +332,8 @@ export function planLevel(seed){
       bounds.xMin=Math.min(bounds.xMin,rw.x0);bounds.xMax=Math.max(bounds.xMax,rw.x1);
       bounds.zMin=Math.min(bounds.zMin,rw.z0);bounds.zMax=Math.max(bounds.zMax,rw.z1);
     })});
-    var plan={seed:seed,sections:sections,edges:edges,cores:cores.slice(),
+    var plan={seed:seed,profile:profile.id,coreTotal:profile.coreTotal,
+      minCycles:profile.minCycles,sections:sections,edges:edges,cores:cores.slice(),
       rewardAt:rewardAt,rewardKind:rewardKind,removedShortcuts:removed.slice(),
       bounds:bounds,turns:0,headings:sections.map(function(){return 0}),
       overlap:false};
@@ -296,25 +341,28 @@ export function planLevel(seed){
     plan.overlap=plan.validation.overlap;
     return plan;
   }
-  var shortcutIds=GRAPH_EDGES.filter(function(e){return e[2]==="shortcut"})
+  var shortcutIds=profile.edges.filter(function(e){return e[2]==="shortcut"})
     .map(function(e){return e[0]+"|"+e[1]});
   for(var attempt=0;attempt<80;attempt++){
-    var removeCount=rng()<.45?2:1;
+    var rc=profile.removeShortcuts;
+    var removeCount=rc[0]===rc[1]?rc[0]:(rng()<.45?rc[1]:rc[0]);
     var removed=shuffleWith(rng,shortcutIds).slice(0,removeCount);
     var plan=buildPlan(removed);
     if(plan.validation.ok){plan.attempts=attempt+1;return plan}
   }
   var fb=buildPlan([]);fb.attempts=80;fb.fallback=true;return fb;
 }
-function composeEnemies(def,count,quest,rng){
+function composeEnemies(def,count,quest,rng,node){
   if(!count)return [];
+  var mix=node&&node.mix?node.mix:def.mix;
+  var minHeavy=node&&node.minHeavy!=null?node.minHeavy:def.minHeavy;
   var total=count+(quest.level&&quest.level.enemyBonus||0);
-  var counts=def.mix.map(function(m){return Math.round(m*total)});
-  if(counts[2]<def.minHeavy)counts[2]=def.minHeavy;
+  var counts=mix.map(function(m){return Math.round(m*total)});
+  if(counts[2]<minHeavy)counts[2]=minHeavy;
   var sum=counts[0]+counts[1]+counts[2];
   while(sum>total){
     var mi=counts[0]>=counts[1]&&counts[0]>=counts[2]?0:counts[1]>=counts[2]?1:2;
-    if(mi===2&&counts[2]<=def.minHeavy)mi=counts[0]>=counts[1]?0:1;
+    if(mi===2&&counts[2]<=minHeavy)mi=counts[0]>=counts[1]?0:1;
     counts[mi]--;sum--;
   }
   while(sum<total){counts[0]++;sum++}
@@ -416,7 +464,15 @@ function floorTexture(theme){
 }
 function addObstacle(sec,u,v,r,h,grp,kind){
   var w=secToWorld(sec,u,v);
-  obstacles.push({x:w.x,z:w.z,r:r,h:h,grp:grp,kind:kind||"crate",section:sec.index});
+  var ob={x:w.x,z:w.z,r:r,h:h,grp:grp,kind:kind||"crate",section:sec.index};
+  obstacles.push(ob);return ob;
+}
+/* 核心/寶箱用完要連碰撞一齊移除：裝置 grp 隱藏咗但 obstacle
+   留低就會變空氣牆（玩家行唔過原位置又睇唔到嘢）。 */
+function removeObstacle(ob){
+  if(!ob)return;
+  var i=obstacles.indexOf(ob);
+  if(i>=0)obstacles.splice(i,1);
 }
 /* 佈局座標：x = u（會跟區塊主闊縮放）、z = -v（入口 0、出口 -depth） */
 function layoutPoint(sec,x,z,inset){
@@ -597,7 +653,7 @@ function buildLayout(sec,theme,rng,barrelSpots){
       crate(sec,theme,-11,zS-10,true,null,rng);crate(sec,theme,11,zS-10,false,null,rng);
       crate(sec,theme,-13,mid-6,false,null,rng);crate(sec,theme,13,mid-6,true,null,rng);
       lightPole(sec,theme,-8,mid+4);lightPole(sec,theme,8,mid+4);
-      B(6,mid-10);
+      B(6,mid-5);
       var pad=new THREE.Group();pad.position.set(sec.shape.entryU,0,zS-5);sec.grp.add(pad);
       part(pad,cyl(3.4,3.8,.35,24),theme.wallDark,0,.17,0,{receive:true});
       var ring=new THREE.Mesh(new THREE.RingGeometry(2.5,3,36),
@@ -715,10 +771,12 @@ function buildLayout(sec,theme,rng,barrelSpots){
   /* 形狀專屬佈局：環形島 / T 分支凹位 / L 凹位 / 轉彎臂 */
   var shape=sec.shape,s=sec.mirror;
   if(shape.kind==="ring"){
-    barrier(sec,theme,0,mid-9,15,true,2.7,true);
-    barrier(sec,theme,0,mid+9,15,true,2.7,true);
-    barrier(sec,theme,-7.5,mid,18,false,2.7,true);
-    barrier(sec,theme,7.5,mid,18,false,2.7,true);
+    /* 環島掩體四邊錯開留角位開口：舊版四面完整圍死，
+       敵人可以生喺島入面出唔到、玩家又打唔到。 */
+    barrier(sec,theme,-2.5,mid-9,10,true,2.7,true);
+    barrier(sec,theme,2.5,mid+9,10,true,2.7,true);
+    barrier(sec,theme,-7.5,mid-3,12,false,2.7,true);
+    barrier(sec,theme,7.5,mid+3,12,false,2.7,true);
     crate(sec,theme,0,mid,true,0,rng,true);
   }else if(shape.kind==="tBranch"||shape.kind==="tElite"){
     crate(sec,theme,-s*16,-(shape.depth-7),true,null,rng,true);
@@ -823,8 +881,8 @@ function buildCoreDevice(sec,theme){
   shield.position.y=3.1;shield.renderOrder=7;grp.add(shield);
   part(grp,cyl(.18,.18,1.2,8),theme.trim,0,2.55,0,
     {mat:glowMat(theme.trim,.9),outline:false,shadow:false});
-  addObstacle(sec,spot.u,spot.v,2.5,4.6,grp,"pillar");
-  sec.core={grp:grp,core:core,halo:halo,shield:shield,x:spot.x,z:spot.z,
+  var coreOb=addObstacle(sec,spot.u,spot.v,2.5,4.6,grp,"pillar");
+  sec.core={grp:grp,core:core,halo:halo,shield:shield,obstacle:coreOb,x:spot.x,z:spot.z,
     u:spot.u,v:spot.v,collected:false};
 }
 function buildRewardChest(sec,theme){
@@ -843,23 +901,201 @@ function buildRewardChest(sec,theme){
     new THREE.MeshBasicMaterial({color:0xff4757,transparent:true,opacity:.18,
       side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false}));
   shield.position.y=2.2;shield.renderOrder=7;grp.add(shield);
-  addObstacle(sec,spot.u,spot.v,2.4,3.2,grp,"crate");
-  sec.chest={grp:grp,lid:lid,gem:gem,shield:shield,x:spot.x,z:spot.z,
+  var chestOb=addObstacle(sec,spot.u,spot.v,2.4,3.2,grp,"crate");
+  sec.chest={grp:grp,lid:lid,gem:gem,shield:shield,obstacle:chestOb,x:spot.x,z:spot.z,
     u:spot.u,v:spot.v,opened:false};
+}
+
+/* ---------- 敵人生成可達性（grid BFS） ----------
+   舊生成抽樣只避障礙中心，試唔啱仲會接受最後一個位置：
+   環島四面掩體圍出嘅口袋、掩體同牆夾出嘅死角都可以生怪，
+   敵人出唔到、玩家打唔到，清唔到區就卡關。
+   而家每區砌 grid：footprint 內、避開障礙/爆桶/深坑/閘柱，
+   由每個入口 BFS；生成點只可以揀可達格。 */
+function enemyAgentRadius(type){return type==="heavy"?1.55:.85}
+function buildNavGrid(sec,barrelSpots,agentR){
+  var cell=.75,b=sec.boundsAABB;
+  var x0=Math.floor(b.x0/cell)*cell,z0=Math.floor(b.z0/cell)*cell;
+  var cols=Math.ceil((b.x1-x0)/cell)+1,rows=Math.ceil((b.z1-z0)/cell)+1;
+  var walk=new Uint8Array(cols*rows),reach=new Uint8Array(cols*rows);
+  var clear=agentR*.7+.12;
+  var secObs=obstacles.filter(function(o){
+    return o.section===sec.index&&o.h>.8;});
+  var secBarrels=(barrelSpots||[]).filter(function(p){
+    return p.section===sec.index;});
+  /* 閘門柱喺 queue 生成之後先砌，虛擬加入；位置跟 buildEdgeFrame */
+  var posts=[];
+  (sec.portals||[]).forEach(function(pt){
+    var horiz=pt.heading%2===0,off=pt.width/2+.7;
+    [-1,1].forEach(function(sd){
+      posts.push({x:pt.x+(horiz?sd*off:0),z:pt.z+(horiz?0:sd*off),r:1.55});
+    });
+  });
+  function blocked(x,z){
+    if(!pointInUnionInset(sec.rectsWorld,x,z,Math.max(.85,clear)))return true;
+    for(var i=0;i<secObs.length;i++){
+      var o=secObs[i];
+      if(Math.hypot(o.x-x,o.z-z)<o.r+clear)return true;
+    }
+    for(var j=0;j<posts.length;j++){
+      if(Math.hypot(posts[j].x-x,posts[j].z-z)<posts[j].r+clear)return true;
+    }
+    for(var k=0;k<secBarrels.length;k++){
+      if(Math.hypot(secBarrels[k].x-x,secBarrels[k].z-z)<.95+clear)return true;
+    }
+    for(var c=0;c<levelColliders.length;c++){
+      var lc=levelColliders[c];
+      if(x>lc.x0-clear&&x<lc.x1+clear&&z>lc.z0-clear&&z<lc.z1+clear)return true;
+    }
+    return false;
+  }
+  for(var gz=0;gz<rows;gz++)for(var gx=0;gx<cols;gx++){
+    var cx=x0+(gx+.5)*cell,cz=z0+(gz+.5)*cell;
+    if(!blocked(cx,cz))walk[gz*cols+gx]=1;
+  }
+  var queue=[];
+  function seedNear(px,pz){
+    var best=-1,bd=1e18;
+    for(var gz2=0;gz2<rows;gz2++)for(var gx2=0;gx2<cols;gx2++){
+      var idx=gz2*cols+gx2;if(!walk[idx])continue;
+      var d=Math.hypot(x0+(gx2+.5)*cell-px,z0+(gz2+.5)*cell-pz);
+      if(d<bd){bd=d;best=idx}
+    }
+    if(best>=0&&bd<7&&!reach[best]){reach[best]=1;queue.push(best)}
+  }
+  if(sec.portals&&sec.portals.length)
+    sec.portals.forEach(function(pt){
+      /* 沿出口闊度、向區內移 2 單位逐點播種：只揀最近一格
+         可能揀中貼住出口嘅口袋，成區主體反而冇 BFS 到。 */
+      var f=DIRS[pt.heading],r=dirRight(pt.heading);
+      for(var off=-6;off<=6;off+=2)
+        seedNear(pt.x-f.x*2+r.x*off,pt.z-f.z*2+r.z*off);
+    });
+  else seedNear(sec.centerX,sec.centerZ);
+  while(queue.length){
+    var cur=queue.shift(),cx2=cur%cols,cz2=(cur-cx2)/cols;
+    [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){
+      var nx=cx2+d[0],nz=cz2+d[1];
+      if(nx<0||nz<0||nx>=cols||nz>=rows)return;
+      var ni=nz*cols+nx;
+      if(walk[ni]&&!reach[ni]){reach[ni]=1;queue.push(ni)}
+    });
+  }
+  var walkCount=0,reachCount=0;
+  for(var i2=0;i2<walk.length;i2++){walkCount+=walk[i2];reachCount+=reach[i2]}
+  return{cell:cell,x0:x0,z0:z0,cols:cols,rows:rows,walk:walk,reach:reach,
+    agentR:agentR,walkCount:walkCount,reachCount:reachCount,
+    pocketCount:walkCount-reachCount};
+}
+function navGridFor(sec,type){
+  if(!sec.navGrids)return null;
+  return type==="heavy"?sec.navGrids.heavy:sec.navGrids.small;
+}
+export function enemyPointReachable(sec,x,z,type){
+  var g=navGridFor(sec,type);if(!g)return false;
+  var gx=Math.floor((x-g.x0)/g.cell),gz=Math.floor((z-g.z0)/g.cell);
+  for(var dz=-1;dz<=1;dz++)for(var dx=-1;dx<=1;dx++){
+    var nx=gx+dx,nz=gz+dz;
+    if(nx<0||nz<0||nx>=g.cols||nz>=g.rows)continue;
+    if(g.reach[nz*g.cols+nx])return true;
+  }
+  return false;
+}
+function spawnPointClear(sec,type,x,z,chosen,portalDist){
+  var agentR=enemyAgentRadius(type);
+  if(!enemyPointReachable(sec,x,z,type))return false;
+  if(sec.portals.some(function(pt){
+    return Math.hypot(x-pt.x,z-pt.z)<portalDist}))return false;
+  if(sec.core&&Math.hypot(x-sec.core.x,z-sec.core.z)<6)return false;
+  if(sec.chest&&Math.hypot(x-sec.chest.x,z-sec.chest.z)<6)return false;
+  if(obstacles.some(function(o){
+    return o.section===sec.index&&
+      Math.hypot(o.x-x,o.z-z)<o.r+agentR*.7+1.1}))return false;
+  if(chosen.some(function(p){return Math.hypot(p.x-x,p.z-z)<3.2}))return false;
+  return true;
+}
+/* 生成點：隨機抽樣要過 BFS 可達 + 清空距離；抽唔中就掃可達格
+   確定性揀位，唔再接受未驗證嘅最後位置。 */
+function pickEnemySpawn(sec,type,rng,chosen){
+  var shape=sec.shape;
+  var areas=shape.rects.map(function(r){return(r[2]-r[0])*(r[3]-r[1])});
+  var areaSum=areas.reduce(function(a,b){return a+b},0);
+  for(var tries=0;tries<90;tries++){
+    var pick=rng()*areaSum,ri=0;
+    while(ri<areas.length-1&&pick>areas[ri]){pick-=areas[ri];ri++}
+    var rect=shape.rects[ri],inset=Math.max(3,sec.enemyInset+1.5);
+    var u=rect[0]+inset+rng()*Math.max(1,(rect[2]-rect[0])-inset*2);
+    var v=rect[1]+inset+rng()*Math.max(1,(rect[3]-rect[1])-inset*2);
+    var w=secToWorld(sec,u,v);
+    if(spawnPointClear(sec,type,w.x,w.z,chosen,9))
+      return{type:type,x:w.x,z:w.z,reachable:true,fallback:false};
+  }
+  var g=navGridFor(sec,type),cells=[];
+  for(var gz=0;gz<g.rows;gz++)for(var gx=0;gx<g.cols;gx++){
+    if(!g.reach[gz*g.cols+gx])continue;
+    cells.push({x:g.x0+(gx+.5)*g.cell,z:g.z0+(gz+.5)*g.cell,
+      score:rng()});
+  }
+  cells.sort(function(a,b){return a.score-b.score});
+  var portalDists=[9,7,5,3.5];
+  for(var pi=0;pi<portalDists.length;pi++){
+    for(var ci=0;ci<cells.length;ci++){
+      var c=cells[ci];
+      if(spawnPointClear(sec,type,c.x,c.z,chosen,portalDists[pi]))
+        return{type:type,x:c.x,z:c.z,reachable:true,fallback:true};
+    }
+  }
+  /* 理論上唔會到：可達格至少有入口附近位置；保底揀離玩家最遠格 */
+  var far=cells[0]||{x:sec.centerX,z:sec.centerZ};
+  return{type:type,x:far.x,z:far.z,reachable:!!cells.length,fallback:true};
+}
+/* 卡死保底重新定位：揀同區可達格，離玩家一段距離，唔貼身刷出 */
+function findEnemyRelocation(sec,type){
+  var g=navGridFor(sec,type);if(!g)return null;
+  var best=null,bestScore=-1;
+  for(var gz=0;gz<g.rows;gz++)for(var gx=0;gx<g.cols;gx++){
+    if(!g.reach[gz*g.cols+gx])continue;
+    var x=g.x0+(gx+.5)*g.cell,z=g.z0+(gz+.5)*g.cell;
+    var dP=Math.hypot(x-P.x,z-P.z);
+    if(dP<7||dP>20)continue;
+    if(!spawnPointClear(sec,type,x,z,[],3.5))continue;
+    var score=Math.random()*6-Math.abs(dP-12)*.35;
+    if(score>bestScore){bestScore=score;best={x:x,z:z}}
+  }
+  if(best)return best;
+  return pickEnemySpawn(sec,type,Math.random,[]);
+}
+export function enemySpawnValidation(){
+  var sections=LEVEL.sections.map(function(s){
+    var pts=s.queue.map(function(q){
+      return{type:q.type,x:q.x,z:q.z,
+        reachable:enemyPointReachable(s,q.x,q.z,q.type),
+        fallback:!!q.fallback};
+    });
+    return{key:s.key,layout:s.def.id,shape:s.shapeKind,total:s.total,
+      queued:pts.length,points:pts,
+      allReachable:pts.every(function(p){return p.reachable}),
+      fallbacks:pts.filter(function(p){return p.fallback}).length,
+      pocketCells:s.navGrids?s.navGrids.small.pocketCount:0,
+      heavyPocketCells:s.navGrids?s.navGrids.heavy.pocketCount:0};
+  });
+  return{seed:LEVEL.seed,profile:LEVEL.profile,sections:sections,
+    totalPoints:sections.reduce(function(a,s){return a+s.queued},0),
+    allReachable:sections.every(function(s){return s.allReachable})};
 }
 
 /* ---------- 生成 / 清除 ---------- */
 export function buildLevel(quest,seed){
   clearLevel();
   var theme=THEMES[quest.map.theme]==null?THEMES.ice:THEMES[quest.map.theme];
-  var plan=planLevel(seed);
+  var plan=planLevel(seed,quest.level&&quest.level.profile);
   var rng=makeRng((seed^0x9e3779b9)>>>0); /* 佈局/敵人隨機同圖規劃分流 */
   LEVEL.active=true;LEVEL.seed=seed;LEVEL.questId=quest.id;
   LEVEL.sections=[];LEVEL.current=0;LEVEL.bossTimer=0;LEVEL.objectiveSig="";
   LEVEL.showAll=false;LEVEL.wallBoxes=[];LEVEL.wallFadeables=[];LEVEL.turns=0;
   LEVEL.headings=plan.headings;LEVEL.edges=plan.edges;
-  LEVEL.coresCollected=0;LEVEL.coresTotal=CORE_TOTAL;
-  LEVEL.bossGateOpen=false;LEVEL.bossGate=null;
+  LEVEL.coresCollected=0;LEVEL.coresTotal=plan.coreTotal;LEVEL.profile=plan.profile;
+  LEVEL.bossGateOpen=false;LEVEL.bossGateSealed=false;LEVEL.bossGate=null;
   LEVEL.removedShortcuts=plan.removedShortcuts;
   LEVEL.rewardKind=plan.rewardKind;LEVEL.validation=plan.validation;
   obstacles.length=0;levelColliders.length=0;
@@ -902,28 +1138,15 @@ export function buildLevel(quest,seed){
     buildLayout(sec,theme,rng,barrelSpots);
     if(sec.hasCore)buildCoreDevice(sec,theme);
     if(sec.reward)buildRewardChest(sec,theme);
-    /* 敵人組成 + 生成位置：footprint 內抽樣，避障礙/出口/裝置 */
-    var comp=composeEnemies(def,ps.count,quest,rng);
+    /* 敵人組成 + 生成位置：先砌 BFS 可達 grid，生成點只揀
+       入口去到、玩家打到嘅位置，唔生入封閉口袋。 */
+    sec.navGrids={small:buildNavGrid(sec,barrelSpots,.85),
+      heavy:buildNavGrid(sec,barrelSpots,1.55)};
+    var comp=composeEnemies(def,ps.count,quest,rng,ps);
     sec.total=comp.length;
-    var areas=shape.rects.map(function(r){return(r[2]-r[0])*(r[3]-r[1])});
-    var areaSum=areas.reduce(function(a,b){return a+b},0);
-    sec.queue=comp.map(function(type){
-      var u=0,v=shape.depth/2,tries=0,w=null;
-      do{
-        var pick=rng()*areaSum,ri=0;
-        while(ri<areas.length-1&&pick>areas[ri]){pick-=areas[ri];ri++}
-        var rect=shape.rects[ri],inset=Math.max(3,sec.enemyInset+1.5);
-        u=rect[0]+inset+rng()*Math.max(1,(rect[2]-rect[0])-inset*2);
-        v=rect[1]+inset+rng()*Math.max(1,(rect[3]-rect[1])-inset*2);
-        w=secToWorld(sec,u,v);
-        tries++;
-      }while(tries<24&&(sec.portals.some(function(pt){
-          return Math.hypot(w.x-pt.x,w.z-pt.z)<9})||
-        (sec.core&&Math.hypot(w.x-sec.core.x,w.z-sec.core.z)<6)||
-        (sec.chest&&Math.hypot(w.x-sec.chest.x,w.z-sec.chest.z)<6)||
-        obstacles.some(function(o){
-          return o.section===index&&Math.hypot(o.x-w.x,o.z-w.z)<o.r+2.2})));
-      return{type:type,x:w.x,z:w.z};
+    sec.queue=[];
+    comp.forEach(function(type){
+      sec.queue.push(pickEnemySpawn(sec,type,rng,sec.queue));
     });
     sec.bounds={rects:sec.rectsWorld,
       clamp:function(x,z,inset){return clampToRects(sec.rectsWorld,x,z,inset||1.3)},
@@ -960,7 +1183,7 @@ export function clearLevel(){
   levelGroup.visible=false;
   LEVEL.active=false;LEVEL.sections=[];LEVEL.current=0;LEVEL.objectiveSig="";
   LEVEL.wallBoxes=[];LEVEL.wallFadeables=[];LEVEL.edges=[];LEVEL.coresCollected=0;
-  LEVEL.bossGateOpen=false;LEVEL.bossGate=null;LEVEL.validation=null;
+  LEVEL.bossGateOpen=false;LEVEL.bossGateSealed=false;LEVEL.bossGate=null;LEVEL.validation=null;
   levelColliders.length=0;
   resetArenaObstacles();
   var obj=$("objective");if(obj)obj.classList.add("hidden");
@@ -978,6 +1201,7 @@ export function levelInfo(){
     currentKey:LEVEL.sections[LEVEL.current]?LEVEL.sections[LEVEL.current].key:null,
     totalSections:LEVEL.sections.length,
     totalEnemies:LEVEL.totalEnemies,meshCount:LEVEL.meshCount,
+    profile:LEVEL.profile||null,
     width:LEVEL.xMax-LEVEL.xMin,length:LEVEL.zMax-LEVEL.zMin,
     bounds:{xMin:LEVEL.xMin,xMax:LEVEL.xMax,zMin:LEVEL.zMin,zMax:LEVEL.zMax},
     zMin:LEVEL.zMin,zMax:LEVEL.zMax,
@@ -987,7 +1211,7 @@ export function levelInfo(){
     coresCollected:LEVEL.coresCollected,coresTotal:LEVEL.coresTotal,
     coreSections:LEVEL.sections.filter(function(s){return s.hasCore})
       .map(function(s){return s.key}),
-    bossGateOpen:LEVEL.bossGateOpen,
+    bossGateOpen:LEVEL.bossGateOpen,bossGateSealed:LEVEL.bossGateSealed,
     removedShortcuts:LEVEL.removedShortcuts.slice(),
     rewardKind:LEVEL.rewardKind,validation:LEVEL.validation,
     sections:LEVEL.sections.map(function(s){
@@ -1051,14 +1275,23 @@ export function levelPlayerClamp(){
   }
   var p=clampToRects(allRects,P.x,P.z,.8,seamOk);
   P.x=p.x;P.z=p.z;
-  if(LEVEL.bossGate&&!LEVEL.bossGateOpen){
+  if(LEVEL.bossGate&&(!LEVEL.bossGateOpen||LEVEL.bossGateSealed)){
     var gate=LEVEL.bossGate;
     var f=DIRS[gate.heading],r=dirRight(gate.heading);
     var relX=P.x-gate.x,relZ=P.z-gate.z;
     var along=relX*f.x+relZ*f.z,across=relX*r.x+relZ*r.z;
-    if(along>-.9&&along<7&&Math.abs(across)<gate.width/2+.5){
-      P.x=gate.x+f.x*-.9+r.x*across;
-      P.z=gate.z+f.z*-.9+r.z*across;
+    if(Math.abs(across)<gate.width/2+.5){
+      if(!LEVEL.bossGateOpen){
+        /* 未集齊核心：擋喺閘外（along 負 = 閘門大廳側） */
+        if(along>-.9&&along<7){
+          P.x=gate.x+f.x*-.9+r.x*across;
+          P.z=gate.z+f.z*-.9+r.z*across;
+        }
+      }else if(along<.9&&along>-7){
+        /* 入咗 Boss 區閘門封鎖：擋喺閘內，唔俾走返出嚟 */
+        P.x=gate.x+f.x*.9+r.x*across;
+        P.z=gate.z+f.z*.9+r.z*across;
+      }
     }
   }
   for(var ci=0;ci<2;ci++)levelColliders.forEach(function(c){
@@ -1074,7 +1307,7 @@ export function levelPlayerClamp(){
 }
 export function gateBlocksProjectile(prevX,prevZ,newX,newZ,y){
   if(!LEVEL.active||y>6.6)return false;
-  if(LEVEL.bossGate&&!LEVEL.bossGateOpen){
+  if(LEVEL.bossGate&&(!LEVEL.bossGateOpen||LEVEL.bossGateSealed)){
     var gate=LEVEL.bossGate;
     var f=DIRS[gate.heading],r=dirRight(gate.heading);
     var a0=(prevX-gate.x)*f.x+(prevZ-gate.z)*f.z;
@@ -1098,7 +1331,9 @@ function updateObjective(){
   var coreText="核心 "+LEVEL.coresCollected+"/"+LEVEL.coresTotal;
   var text;
   if(sec.role==="boss"){
-    text=G.bossSpawned?"⚔ 討伐大型暴走機械體！":"⚠ 大型暴走機械體接近中";
+    text=G.bossSpawned?"⚔ 討伐大型暴走機械體！":
+      LEVEL.bossGateSealed?"🔒 閘門已封鎖・大型暴走機械體接近中":
+      "⚠ 大型暴走機械體接近中";
   }else if(sec.core&&!sec.core.collected&&!sec.cleared){
     text="🎯 清除敵機（剩 "+remain+"）・核心裝置護盾中 ・ "+coreText;
   }else if(sec.core&&!sec.core.collected&&sec.cleared){
@@ -1119,7 +1354,7 @@ function updateObjective(){
   }
   var sig=[sec.key,remain,LEVEL.coresCollected,sec.cleared?1:0,
     sec.core&&sec.core.collected?1:0,sec.chest&&sec.chest.opened?1:0,
-    LEVEL.bossGateOpen?1:0,G.bossSpawned?1:0].join("|");
+    LEVEL.bossGateOpen?1:0,LEVEL.bossGateSealed?1:0,G.bossSpawned?1:0].join("|");
   if(sig===LEVEL.objectiveSig)return;
   LEVEL.objectiveSig=sig;
   var obj=$("objective");
@@ -1359,7 +1594,7 @@ export function beginLevel(){
   var quest=currentQuest();
   $("seedLabel").textContent="地圖種子 SEED "+LEVEL.seed;
   $("seedLabel").classList.remove("hidden");
-  showBanner("MISSION START",quest.name+" ・ 收集 3 個核心",false,2200);
+  showBanner("MISSION START",quest.name+" ・ 收集 "+LEVEL.coresTotal+" 個核心",false,2200);
   LEVEL.objectiveSig="";updateObjective();drawLevelMap();
 }
 /* 每幀：所在區判定 / 入區生成 / 清區（唔重生）/ 核心寶箱 /
@@ -1406,6 +1641,38 @@ export function updateLevel(dt){
       updateHUD();
     }
   }
+  /* 卡死保底：同區敵人應該追玩家但長時間冇移動（俾掩體/牆角
+     夾住），或者位置本身唔喺 BFS 可達範圍，就重新定位去同區
+     合法可達位置，唔好清唔到區卡關。重炮台射程內企定射擊
+     唔算卡死；玩家離開該區亦唔觸發。 */
+  enemies.forEach(function(e){
+    if(!e.alive||e.type==="boss"||e.section==null||e.spawnT>0)return;
+    var esec=LEVEL.sections[e.section];
+    if(!esec||esec.index!==LEVEL.current){e.stuckT=0;return}
+    if(e.stuckAnchorX==null||Math.hypot(e.x-e.stuckAnchorX,e.z-e.stuckAnchorZ)>.45){
+      e.stuckAnchorX=e.x;e.stuckAnchorZ=e.z;e.stuckT=0;return;
+    }
+    var distP=Math.hypot(P.x-e.x,P.z-e.z);
+    var unreachable=!enemyPointReachable(esec,e.x,e.z,e.type);
+    var shouldMove=distP>4&&(e.type!=="heavy"||distP>12.5)&&
+      (e.type!=="melee"||e.state==="chase");
+    if(unreachable&&distP>3)e.stuckT=(e.stuckT||0)+dt*2;
+    else if(shouldMove)e.stuckT=(e.stuckT||0)+dt;
+    else e.stuckT=Math.max(0,(e.stuckT||0)-dt*2);
+    if(e.stuckT>=4){
+      var spot=findEnemyRelocation(esec,e.type);
+      if(spot){
+        spawnParticles(e.x,1.4,e.z,24,0x19c8ff,5,.55,1.2,3,2);
+        e.x=spot.x;e.z=spot.z;e.y=e.type==="flyer"?e.baseY:0;
+        e.state="chase";e.stateT=.4;e.atkCd=Math.max(e.atkCd,.8);
+        e.spawnT=.35;e.relocations=(e.relocations||0)+1;
+        e.grp.position.set(e.x,e.y,e.z);
+        spawnParticles(e.x,1.4,e.z,28,0x19c8ff,6,.6,1.3,4,2);
+        SFX.teleport();
+      }
+      e.stuckAnchorX=e.x;e.stuckAnchorZ=e.z;e.stuckT=0;
+    }
+  });
   LEVEL.sections.forEach(function(s){
     if(s.role!=="boss"&&s.spawned&&!s.cleared&&
        !s.queue.length&&sectionAlive(s)===0){
@@ -1433,6 +1700,7 @@ export function updateLevel(dt){
       s.core.shield.visible=true;
       if(unlocked&&Math.hypot(P.x-s.core.x,P.z-s.core.z)<4.1){
         s.core.collected=true;
+        removeObstacle(s.core.obstacle);s.core.obstacle=null;
         LEVEL.coresCollected++;
         LEVEL.objectiveSig="";
         s.core.grp.visible=false;
@@ -1461,6 +1729,7 @@ export function updateLevel(dt){
       s.chest.shield.material.opacity=s.cleared?.1:.18;
       if(s.cleared&&Math.hypot(P.x-s.chest.x,P.z-s.chest.z)<4){
         s.chest.opened=true;LEVEL.objectiveSig="";
+        /* 寶箱開咗之後箱身仍然可見，碰撞保留唔係空氣牆 */
         s.chest.lid.rotation.x=-1.85;
         s.chest.shield.visible=false;s.chest.gem.visible=false;
         var quest=currentQuest(),drops=[];
@@ -1484,18 +1753,36 @@ export function updateLevel(dt){
       }
     }
   });
-  if(LEVEL.bossGate&&LEVEL.bossGateOpen&&LEVEL.bossGate.openT<1){
+  /* Boss 閘封鎖：玩家行入 Boss 區深處（along>2.5）就關閘，
+     能量牆返嚟封出口，Boss 戰期間唔俾走返出嚟；
+     擊殺/死亡入 ending 後由結算/返大廳流程清狀態。 */
+  if(LEVEL.bossGate&&LEVEL.bossGateOpen&&!LEVEL.bossGateSealed){
+    var bg=LEVEL.bossGate,bf=DIRS[bg.heading];
+    var bAlong=(P.x-bg.x)*bf.x+(P.z-bg.z)*bf.z;
+    var bossSec0=LEVEL.sections.filter(function(s){return s.role==="boss"})[0];
+    if(bossSec0&&LEVEL.current===bossSec0.index&&bAlong>2.5){
+      LEVEL.bossGateSealed=true;LEVEL.objectiveSig="";
+      showBanner("🔒 閘門封鎖","退路已封・討伐大型暴走機械體",true,2000);
+      SFX.boom(false);G.shake=Math.max(G.shake,.3);
+      spawnParticles(bg.x,4,bg.z,60,0xff4757,9,.9,1.5,5,5);
+    }
+  }
+  if(LEVEL.bossGate){
     var gate=LEVEL.bossGate;
-    gate.openT=Math.min(1,gate.openT+dt/.8);
-    var t=gate.openT;
-    gate.energy.material.color.setHex(0x51ff8a);
-    gate.energy.material.opacity=.34*(1-t);
-    gate.energy.scale.y=1-t*.92;
-    gate.energy.position.y=3.3*(1-t*.92);
-    gate.energy.visible=t<1;
-    gate.bands.forEach(function(b){
-      b.material.opacity=.8*(1-t);b.visible=t<1;
-    });
+    var target=(LEVEL.bossGateOpen&&!LEVEL.bossGateSealed)?1:0;
+    if(gate.openT!==target){
+      gate.openT=target>gate.openT?Math.min(target,gate.openT+dt/.8):
+        Math.max(target,gate.openT-dt/.5);
+      var t=gate.openT;
+      gate.energy.material.color.setHex(LEVEL.bossGateSealed?0xff4757:0x51ff8a);
+      gate.energy.material.opacity=.34*(1-t);
+      gate.energy.scale.y=1-t*.92;
+      gate.energy.position.y=3.3*(1-t*.92);
+      gate.energy.visible=t<1;
+      gate.bands.forEach(function(b){
+        b.material.opacity=.8*(1-t);b.visible=t<1;
+      });
+    }
   }
   var bossSec=LEVEL.sections.filter(function(s){return s.role==="boss"})[0];
   if(bossSec&&LEVEL.current===bossSec.index&&!G.bossSpawned){

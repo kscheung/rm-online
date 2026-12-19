@@ -13,7 +13,7 @@ import { FACILITIES, LOBBY_BOUNDS, LOBBY_WALL_BOXES, STATIONS, acceptQuest, bind
 import { animateHero, updateLock, updatePlayer } from './player';
 import { updateProjectiles, updateShockwaves } from './projectiles';
 import { camera, renderer, scene, skyGroup, sun } from './scene';
-import { GRAPH_EDGES, GRAPH_NODES, LEVEL, SECTION_DEFS, drawFullMap, drawLevelMap, fullMapStats, levelInfo, levelSequenceForSeed, mapStats, planLevel, setLevelShowAll, updateLevel, validatePlan } from './level';
+import { GRAPH_EDGES, GRAPH_NODES, LEVEL, SECTION_DEFS, drawFullMap, drawLevelMap, enemyPointReachable, enemySpawnValidation, fullMapStats, levelInfo, levelSequenceForSeed, mapStats, planLevel, setLevelShowAll, updateLevel, validatePlan } from './level';
 import { G, P, TEST_SLOW_SCALE, acceptedQuest, applyEquipment, closeFullMap, toggleFullMap, currentQuest, endGame, enemies, enterLobby, hero, pruneEnemies, resetToTitle, setAcceptedQuest, setSlowMotion, setTestMode, spawnEnemy, startQuest, testTimeScale, toggleSlowMotion, toggleTestMode } from './state';
 import { EQUIPMENT_CATALOG } from './equipment';
 import { SKILL_CATALOG } from './skills';
@@ -425,4 +425,5 @@ window.__RM_TEST__={G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_
   level:{LEVEL:LEVEL,info:levelInfo,defs:SECTION_DEFS,
     graphNodes:GRAPH_NODES,graphEdges:GRAPH_EDGES,validatePlan:validatePlan,
     sequenceForSeed:levelSequenceForSeed,planForSeed:planLevel,setShowAll:setLevelShowAll,
+    enemySpawnValidation:enemySpawnValidation,enemyPointReachable:enemyPointReachable,
     update:updateLevel}};
