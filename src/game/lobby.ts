@@ -30,6 +30,7 @@ import { SAVE, SUBPALETTE_KEYS, backpackFull, backpackOver, backpackUsed,
   setPaletteWeapon, setSubpalette, shopCatalog, skillUnlocked, sortBackpack,
   unequipSlot } from './save';
 import { arenaGroup } from './arena';
+import { tryUseHealDevice } from './level';
 import { OUTLINE_MAT, box, cyl, glowMat, gradientMap, part, scene, sph } from './scene';
 import { G, P, acceptedQuest, applyEquipment, setAcceptedQuest, startQuest, updateAcceptedQuestUI } from './state';
 import { $, clamp } from './util';
@@ -1020,6 +1021,7 @@ export function updateInteract(){
   }
 }
 export function tryInteract(){
+  if(G.mode==="playing")return tryUseHealDevice(); /* 手機互動掣：回復裝置 */
   if(G.mode!=="lobby"||G.teleporting||!nearFacility)return false;
   if(!nearFacility.enabled){SFX.empty();return false} /* 籌備中：唔開介面 */
   if(nearFacility.type==="info"){

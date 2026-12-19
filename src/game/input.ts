@@ -2,6 +2,7 @@
 // 由單檔 prototype 機械拆分而來，行為與原版一致；型別逐步補上。
 import { audioInit, toggleMute } from './audio';
 import { closePanels, tryInteract } from './lobby';
+import { healPromptActive, tryUseHealDevice } from './level';
 import { normalAttackDown, normalAttackUp, tryDash, tryHeal, tryJump, tryPaletteIndex, trySkill, trySwitchPalette, useSubpalette } from './player';
 import { renderer } from './scene';
 import { G, closeFullMap, enableDragMode, enterLobby, lockPointer, pauseGame, resumeGame, showCamHint, toggleFullMap, toggleSlowMotion, toggleTestMode } from './state';
@@ -29,6 +30,7 @@ addEventListener("keydown",function(e){
     return;
   }
   if(G.mode!=="playing")return;
+  if(e.code==="KeyE"&&healPromptActive){tryUseHealDevice();return}
   if(e.code==="Space")tryJump();
   if(e.code==="ShiftLeft"||e.code==="ShiftRight")tryDash();
   if(e.code==="Tab"||e.code==="KeyZ")trySwitchPalette(1);
@@ -125,7 +127,8 @@ addEventListener("pointercancel",endCamDrag);
 export function updateKeyboardCamera(dt){
   var yawIn=0,pitchIn=0;
   if(keys.KeyQ||keys.ArrowLeft)yawIn+=1;
-  if(keys.KeyE||keys.ArrowRight)yawIn-=1;
+  /* 回復裝置提示中 E 係互動，唔好同時轉鏡頭 */
+  if((keys.KeyE&&!healPromptActive)||keys.ArrowRight)yawIn-=1;
   if(keys.ArrowUp)pitchIn-=1;
   if(keys.ArrowDown)pitchIn+=1;
   if(yawIn)G.camYaw+=yawIn*2.5*dt;

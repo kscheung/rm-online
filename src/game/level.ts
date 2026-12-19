@@ -1,7 +1,7 @@
 // @ts-nocheck
 /* ================= 圖狀探索關卡（按任務分級） =================
-   LEVEL_PROFILES 按任務揀複雜度：冰原 simple 8 區/2 核心，
-   熔爐 complex 12 區/3 核心，將來新任務加 profile 就得。
+   LEVEL_PROFILES 按任務揀複雜度：冰原 simple 9 區（含 Boss 前回復區）/2 核心，
+   熔爐 complex 13 區（含回復區）/3 核心，將來新任務加 profile 就得。
    區域以節點/邊圖連接，唔係線性順序：固定出發區（零怪）→
    中樞分左右分支；complex 另有環路/捷徑同可選死路寶箱區。
    普通連接全部開放，玩家可自選次序、返轉頭或繞路；
@@ -43,6 +43,8 @@ export var SECTION_DEFS=[
    canTurn:true,mix:[.35,.3,.35],minHeavy:1,barrels:2},
   {id:"elite",name:"精英守門區",role:"elite",layout:"elite",shape:"tElite",
    canTurn:true,mix:[.4,.2,.4],minHeavy:2,barrels:2},
+  {id:"preboss",name:"回復區",role:"preboss",layout:"preboss",shape:"prebossFixed",
+   canTurn:false,mix:[0,0,0],minHeavy:0,barrels:0},
   {id:"boss",name:"決戰區",role:"boss",layout:"boss",shape:"bossWide",
    canTurn:false,mix:[0,0,0],minHeavy:0,barrels:3}
 ];
@@ -66,7 +68,8 @@ export var GRAPH_NODES=[
   {key:"east3",role:"core",gx:1,gy:3,count:7,coreCandidate:true,layouts:["cover","crossfire","turret"]},
   {key:"center",role:"connector",gx:0,gy:2,count:5,layouts:["crossfire","open","cover"]},
   {key:"gate",role:"gate",gx:0,gy:3,count:7,layouts:["elite"]},
-  {key:"boss",role:"boss",gx:0,gy:4,count:0,layouts:["boss"]},
+  {key:"preboss",role:"preboss",gx:0,gy:4,count:0,layouts:["preboss"]},
+  {key:"boss",role:"boss",gx:0,gy:5,count:0,layouts:["boss"]},
   {key:"reward",role:"reward",gx:-2,gy:2,count:5,layouts:["depot","cover","open"]}
 ];
 /* 圖邊 registry：main/boss 必有；shortcut 種子可關 1–2 條，
@@ -75,7 +78,7 @@ export var GRAPH_EDGES=[
   ["start","hub","main"],["hub","west1","main"],["hub","east1","main"],
   ["west1","west2","main"],["west2","west3","main"],
   ["east1","east2","main"],["east2","east3","main"],
-  ["gate","boss","boss"],
+  ["gate","preboss","boss"],["preboss","boss","seal"],
   ["hub","center","shortcut"],["west2","center","shortcut"],
   ["east2","center","shortcut"],["center","gate","shortcut"],
   ["west3","gate","shortcut"],["east3","gate","shortcut"]
@@ -86,36 +89,96 @@ export var REWARD_ATTACHMENTS=[
   {gx:-2,gy:3,to:"west3"},{gx:2,gy:3,to:"east3"}
 ];
 
-/* 簡單版（冰原）：8 區、左右各一條短分支、2 核心、無寶箱死路，
-   開局敵少同弱（中樞/分支入口零重炮台，核心區/閘前各最多 1 隻）。
-   節點可覆寫 mix/minHeavy，唔使改 SECTION_DEFS。 */
+/* 簡單版（冰原）：9 區（連回復區）、2 核心、無寶箱死路，開局敵少同弱。
+   舊版得一張固定菱形圖、核心永遠左右深處兩區、形狀池得 2–3 個，
+   玩來玩去佈局一樣。而家種子揀拓撲模板（連左右鏡像）、核心喺
+   四個分支區入面揀兩個（唔同邊）、形狀池擴大；敵數跟核心位置
+   浮動但總數保持 21：中樞 2、核心區 4（1 重炮台）、非核心分支
+   3（零重炮台）、閘前 5（1 重炮台）。 */
 export var SIMPLE_GRAPH_NODES=[
   {key:"start",role:"start",gx:0,gy:0,count:0,layouts:["start"]},
-  {key:"hub",role:"hub",gx:0,gy:1,count:2,layouts:["open","swarm"],
-   mix:[.75,.25,0],minHeavy:0},
-  {key:"west1",role:"branch",gx:-1,gy:1,count:3,layouts:["open","depot","cover"],
+  {key:"hub",role:"hub",gx:0,gy:1,count:2,
+   layouts:["open","swarm","cover","depot"],mix:[.75,.25,0],minHeavy:0},
+  {key:"west1",role:"branch",gx:-1,gy:1,count:3,coreCandidate:true,
+   layouts:["open","depot","cover","crossfire"],
    mix:[.67,.33,0],minHeavy:0},
-  {key:"east1",role:"branch",gx:1,gy:1,count:3,layouts:["depot","open","cover"],
+  {key:"east1",role:"branch",gx:1,gy:1,count:3,coreCandidate:true,
+   layouts:["depot","open","cover","crossfire"],
    mix:[.67,.33,0],minHeavy:0},
   {key:"west2",role:"core",gx:-1,gy:2,count:4,coreCandidate:true,
-   layouts:["cover","swarm","open"],mix:[.5,.25,.25],minHeavy:1},
+   layouts:["cover","swarm","open","crossfire","turret"],
+   mix:[.5,.25,.25],minHeavy:1},
   {key:"east2",role:"core",gx:1,gy:2,count:4,coreCandidate:true,
-   layouts:["swarm","cover","open"],mix:[.5,.25,.25],minHeavy:1},
-  {key:"gate",role:"gate",gx:0,gy:2,count:5,layouts:["elite"],
-   mix:[.6,.2,.2],minHeavy:1},
-  {key:"boss",role:"boss",gx:0,gy:3,count:0,layouts:["boss"]}
+   layouts:["swarm","cover","open","crossfire","turret"],
+   mix:[.5,.25,.25],minHeavy:1},
+  {key:"gate",role:"gate",gx:0,gy:2,count:5,
+   layouts:["elite","turret","crossfire"],mix:[.6,.2,.2],minHeavy:1},
+  {key:"preboss",role:"preboss",gx:0,gy:3,count:0,layouts:["preboss"]},
+  {key:"boss",role:"boss",gx:0,gy:4,count:0,layouts:["boss"]}
 ];
 export var SIMPLE_GRAPH_EDGES=[
   ["start","hub","main"],["hub","west1","main"],["hub","east1","main"],
   ["west1","west2","main"],["east1","east2","main"],
   ["west2","gate","main"],["east2","gate","main"],
-  ["gate","boss","boss"]
+  ["gate","preboss","boss"],["preboss","boss","seal"]
+];
+/* 簡單版拓撲模板：pos 覆寫節點格位、edges 覆寫連接；
+   種子再左右鏡像成張圖。全部 8 區（另加回復區）、正交相鄰、Boss 唔喺閘南邊。 */
+export var SIMPLE_TEMPLATES=[
+  {id:"diamond",name:"雙分支菱形",minCycles:1,
+   pos:{start:[0,0],hub:[0,1],west1:[-1,1],east1:[1,1],
+     west2:[-1,2],east2:[1,2],gate:[0,2],boss:[0,3]},
+   edges:SIMPLE_GRAPH_EDGES},
+  {id:"ring",name:"環路捷徑",minCycles:2,
+   pos:{start:[0,0],hub:[0,1],west1:[-1,1],east1:[1,1],
+     west2:[-1,2],east2:[1,2],gate:[0,2],boss:[0,3]},
+   edges:SIMPLE_GRAPH_EDGES.concat([["hub","gate","main"]])},
+  {id:"tSplit",name:"橫向 T 分叉",minCycles:0,
+   pos:{start:[0,0],hub:[0,1],west1:[-1,1],west2:[-2,1],
+     east1:[1,1],east2:[2,1],gate:[0,2],boss:[0,3]},
+   edges:[["start","hub","main"],["hub","west1","main"],
+     ["west1","west2","main"],["hub","east1","main"],
+     ["east1","east2","main"],["hub","gate","main"],["gate","preboss","boss"],["preboss","boss","seal"]]},
+  {id:"spine",name:"縱深主幹",minCycles:0,
+   pos:{start:[0,0],hub:[0,1],west1:[-1,1],east1:[1,1],
+     west2:[0,2],east2:[0,3],gate:[0,4],boss:[0,5]},
+   edges:[["start","hub","main"],["hub","west1","main"],
+     ["hub","east1","main"],["hub","west2","main"],
+     ["west2","east2","main"],["east2","gate","main"],["gate","preboss","boss"],["preboss","boss","seal"]]},
+  {id:"fork",name:"單邊死路分叉",minCycles:0,
+   pos:{start:[0,0],hub:[0,1],west1:[-1,1],west2:[-1,2],
+     gate:[0,2],boss:[0,3],east1:[1,1],east2:[2,1]},
+   edges:[["start","hub","main"],["hub","west1","main"],
+     ["west1","west2","main"],["west2","gate","main"],
+     ["hub","east1","main"],["east1","east2","main"],["gate","preboss","boss"],["preboss","boss","seal"]]},
+  {id:"zigzag",name:"之字轉彎",minCycles:1,
+   pos:{start:[0,0],hub:[0,1],east1:[1,1],east2:[1,2],
+     west1:[0,2],west2:[-1,2],gate:[-1,3],boss:[-1,4]},
+   edges:[["start","hub","main"],["hub","east1","main"],
+     ["east1","east2","main"],["east2","west1","main"],
+     ["west1","west2","main"],["west2","gate","main"],
+     ["hub","west1","main"],["gate","preboss","boss"],["preboss","boss","seal"]]},
+  {id:"horseshoe",name:"馬蹄迴環",minCycles:1,
+   pos:{start:[0,0],hub:[0,1],west1:[-1,1],west2:[-1,2],
+     east2:[0,2],east1:[1,2],gate:[1,3],boss:[1,4]},
+   edges:[["start","hub","main"],["hub","west1","main"],
+     ["west1","west2","main"],["west2","east2","main"],
+     ["east2","east1","main"],["east1","gate","main"],
+     ["hub","east2","main"],["gate","preboss","boss"],["preboss","boss","seal"]]},
+  {id:"steps",name:"階梯側入 Boss",minCycles:0,
+   pos:{start:[0,0],hub:[0,1],west1:[-1,1],west2:[-1,2],
+     east1:[1,1],east2:[1,2],gate:[1,3],boss:[2,3]},
+   edges:[["start","hub","main"],["hub","west1","main"],
+     ["west1","west2","main"],["hub","east1","main"],
+     ["east1","east2","main"],["east2","gate","main"],["gate","preboss","boss"],["preboss","boss","seal"]]}
 ];
 /* 地圖複雜度 profile registry：quest.level.profile 揀。
    加新複雜度 = 加一筆（節點/邊/核心數/最少環路/捷徑移除數）。 */
 export var LEVEL_PROFILES={
   simple:{id:"simple",nodes:SIMPLE_GRAPH_NODES,edges:SIMPLE_GRAPH_EDGES,
-    rewardAttachments:[],coreTotal:2,minCycles:1,removeShortcuts:[0,0]},
+    templates:SIMPLE_TEMPLATES,corePairs:[["west2","east2"],["west1","east2"],
+      ["west2","east1"],["west1","east1"]],
+    rewardAttachments:[],coreTotal:2,minCycles:0,removeShortcuts:[0,0]},
   complex:{id:"complex",nodes:GRAPH_NODES,edges:GRAPH_EDGES,
     rewardAttachments:REWARD_ATTACHMENTS,coreTotal:CORE_TOTAL,
     minCycles:2,removeShortcuts:[1,2]}
@@ -138,6 +201,7 @@ function shapeFor(def,kind,mirror,portals){
   var s=mirror<0?-1:1,rects,mainWidth=36,depth=48,name=kind;
   switch(kind){
     case "startFixed":rects=[[-15,0,15,28]];mainWidth=30;depth=28;name="固定出發區";break; /* 出發區唔出怪，縮細做 30x28（舊 36x40） */
+    case "prebossFixed":rects=[[-13,10,13,38]];mainWidth=26;depth=38;name="固定回復區";break; /* Boss 閘後小區：固定形狀、零怪、回復裝置 */
     case "bossWide":rects=[[-21,0,21,48]];mainWidth=42;name="寬決戰場";break;
     case "wideOffset":rects=[[-21,0,21,48]];mainWidth=42;name="寬區";break;
     case "lAlcove":rects=[[-13,0,13,48],s>0?[13,16,24,48]:[-24,16,-13,48]];
@@ -176,7 +240,7 @@ export var LEVEL={active:false,seed:0,questId:null,sections:[],current:0,
   xHalf:LEVEL_X_HALF,xMin:0,xMax:0,zMin:0,zMax:0,spawn:{x:0,z:0},
   totalEnemies:0,meshCount:0,bossTimer:0,objectiveSig:"",showAll:false,
   wallBoxes:[],wallFadeables:[],turns:0,headings:[],mapTimer:0,edges:[],coresCollected:0,
-  coresTotal:CORE_TOTAL,bossGateOpen:false,bossGateSealed:false,bossGate:null,
+  coresTotal:CORE_TOTAL,bossGateOpen:false,bossGateSealed:false,bossGate:null,sealGate:null,
   removedShortcuts:[],rewardKind:null,validation:null};
 export var levelColliders=[]; /* 世界 AABB（窄橋深坑等） */
 
@@ -238,7 +302,7 @@ export function validatePlan(plan){
   var seenAll=graphReachable(keys,plan.edges,"start",false);
   keys.forEach(function(k){
     if(!seenAll[k])errors.push("unreachable:"+k);
-    if(k!=="boss"&&!seen[k])errors.push("preBossUnreachable:"+k);
+    if(k!=="boss"&&k!=="preboss"&&!seen[k])errors.push("preBossUnreachable:"+k);
   });
   plan.cores.forEach(function(k){if(!seen[k])errors.push("coreUnreachable:"+k)});
   if(plan.cores.length!==(plan.coreTotal||CORE_TOTAL))errors.push("coreCount:"+plan.cores.length);
@@ -265,25 +329,64 @@ export function planLevel(seed,profileId){
   var rng=makeRng(seed);
   var rewardAt=profile.rewardAttachments.length?
     profile.rewardAttachments[Math.floor(rng()*profile.rewardAttachments.length)]:null;
-  var cores=shuffleWith(rng,profile.nodes.filter(function(n){
-    return n.coreCandidate}).map(function(n){return n.key})).slice(0,profile.coreTotal);
+  /* 簡單版：種子揀拓撲模板 + 成圖左右鏡像 + 核心配對（左右各一，
+     深淺組合隨機）；複雜版保持原有候選抽核心。 */
+  var template=profile.templates?
+    profile.templates[Math.floor(rng()*profile.templates.length)]:null;
+  var mapMirror=template?(rng()<.5?-1:1):1;
+  var cores=profile.corePairs?
+    profile.corePairs[Math.floor(rng()*profile.corePairs.length)].slice():
+    shuffleWith(rng,profile.nodes.filter(function(n){
+      return n.coreCandidate}).map(function(n){return n.key})).slice(0,profile.coreTotal);
   var rewardKind=rewardAt?(rng()<.5?"equipment":"capsules"):null;
-  var layoutPick={},mirrors={};
+  var layoutPick={},mirrors={},layoutFlips={};
+  /* 形狀抽籤保底多樣性：中段區至少 4 種唔同佈局，唔合格重抽 */
+  for(var drawTry=0;drawTry<24;drawTry++){
+    profile.nodes.forEach(function(n){
+      layoutPick[n.key]=n.layouts[Math.floor(rng()*n.layouts.length)];
+    });
+    var distinct={};
+    profile.nodes.forEach(function(n){
+      if(n.role!=="start"&&n.role!=="boss")distinct[layoutPick[n.key]]=1;
+    });
+    if(Object.keys(distinct).length>=4||!template)break;
+  }
   profile.nodes.forEach(function(n){
-    layoutPick[n.key]=n.layouts[Math.floor(rng()*n.layouts.length)];
     mirrors[n.key]=(n.key==="start"||n.key==="boss")?1:(rng()<.5?-1:1);
+    layoutFlips[n.key]=rng()<.5?-1:1; /* 障礙佈局左右翻轉 */
   });
   function buildPlan(removed){
     var nodes=profile.nodes.map(function(n){
       var c=n.key==="reward"&&rewardAt?{gx:rewardAt.gx,gy:rewardAt.gy}:n;
-      return{key:n.key,role:n.role,gx:c.gx,gy:c.gy,count:n.count,
-        mix:n.mix||null,minHeavy:n.minHeavy,
-        coreCandidate:!!n.coreCandidate,hasCore:cores.indexOf(n.key)>=0,
+      var gx=c.gx,gy=c.gy;
+      if(template&&template.pos[n.key]){
+        gx=template.pos[n.key][0]*mapMirror;gy=template.pos[n.key][1];
+      }
+      /* 回復區固定插喺 Boss 閘同 Boss 之間：回復區佔原 Boss 格，
+         Boss 沿閘→Boss 方向再推一格，模板拓撲/方向唔變。 */
+      if(template&&(n.key==="preboss"||n.key==="boss")){
+        var gp=template.pos.gate,bp=template.pos.boss;
+        var ddx=(bp[0]-gp[0])*mapMirror,ddy=bp[1]-gp[1];
+        gx=bp[0]*mapMirror+(n.key==="boss"?ddx:0);
+        gy=bp[1]+(n.key==="boss"?ddy:0);
+      }
+      var hasCore=cores.indexOf(n.key)>=0;
+      var count=n.count,mix=n.mix||null,minHeavy=n.minHeavy;
+      /* 簡單版分支區：有核心先升做 4 敵 1 重炮台，冇核心 3 敵零重炮，
+         核心搬去邊區總數都係 21，開局難度唔變。 */
+      if(template&&(n.role==="branch"||n.role==="core")){
+        count=hasCore?4:3;
+        mix=hasCore?[.5,.25,.25]:[.67,.33,0];
+        minHeavy=hasCore?1:0;
+      }
+      return{key:n.key,role:n.role,gx:gx,gy:gy,count:count,
+        mix:mix,minHeavy:minHeavy,
+        coreCandidate:!!n.coreCandidate,hasCore:hasCore,
         reward:n.key==="reward",layoutId:layoutPick[n.key],
-        mirror:mirrors[n.key]};
+        mirror:mirrors[n.key],layoutFlip:layoutFlips[n.key]};
     });
     var byKey={};nodes.forEach(function(n){byKey[n.key]=n});
-    var edges=profile.edges.filter(function(e){
+    var edges=(template?template.edges:profile.edges).filter(function(e){
       return removed.indexOf(e[0]+"|"+e[1])<0;
     }).map(function(e){return{a:e[0],b:e[1],kind:e[2]}});
     if(rewardAt)edges.push({a:rewardAt.to,b:"reward",kind:"optional"});
@@ -294,7 +397,7 @@ export function planLevel(seed,profileId){
       e.bx=B.gx*GRAPH_PITCH;e.bz=-B.gy*GRAPH_PITCH;
       e.x=(e.ax+e.bx)/2;e.z=(e.az+e.bz)/2;
       e.heading=B.gy>A.gy?0:B.gx>A.gx?1:B.gy<A.gy?2:3;
-      e.width=e.kind==="boss"?24:16;
+      e.width=(e.kind==="boss"||e.kind==="seal")?24:16;
       e.locked=e.kind==="boss";
     });
     var sections=nodes.map(function(n,index){
@@ -320,7 +423,8 @@ export function planLevel(seed,profileId){
         coreCandidate:n.coreCandidate,hasCore:n.hasCore,reward:n.reward,
         mix:n.mix,minHeavy:n.minHeavy,
         shape:shape,shapeKind:shape.kind,shapeName:shape.name,
-        mirror:n.mirror,heading:0,exitHeading:0,portals:portals,
+        mirror:n.mirror,layoutFlip:n.layoutFlip,
+        heading:0,exitHeading:0,portals:portals,
         neighbors:portals.map(function(p){return p.to}),
         centerX:centerX,centerZ:centerZ,origin:origin,
         entry:portals.length?{x:portals[0].x,z:portals[0].z}:{x:centerX,z:centerZ},
@@ -333,7 +437,10 @@ export function planLevel(seed,profileId){
       bounds.zMin=Math.min(bounds.zMin,rw.z0);bounds.zMax=Math.max(bounds.zMax,rw.z1);
     })});
     var plan={seed:seed,profile:profile.id,coreTotal:profile.coreTotal,
-      minCycles:profile.minCycles,sections:sections,edges:edges,cores:cores.slice(),
+      template:template?template.id:null,
+      templateName:template?template.name:null,mapMirror:mapMirror,
+      minCycles:template?template.minCycles:profile.minCycles,
+      sections:sections,edges:edges,cores:cores.slice(),
       rewardAt:rewardAt,rewardKind:rewardKind,removedShortcuts:removed.slice(),
       bounds:bounds,turns:0,headings:sections.map(function(){return 0}),
       overlap:false};
@@ -341,7 +448,8 @@ export function planLevel(seed,profileId){
     plan.overlap=plan.validation.overlap;
     return plan;
   }
-  var shortcutIds=profile.edges.filter(function(e){return e[2]==="shortcut"})
+  var shortcutIds=(template?template.edges:profile.edges)
+    .filter(function(e){return e[2]==="shortcut"})
     .map(function(e){return e[0]+"|"+e[1]});
   for(var attempt=0;attempt<80;attempt++){
     var rc=profile.removeShortcuts;
@@ -366,6 +474,12 @@ function composeEnemies(def,count,quest,rng,node){
     counts[mi]--;sum--;
   }
   while(sum<total){counts[0]++;sum++}
+  /* 簡單版敵人組合變化：近戰/飛行互換一隻，重炮台數唔變，
+     總數同難度唔變但每局組合唔同。 */
+  if(node&&node.mix&&total>=3&&rng()<.6){
+    if(rng()<.5&&counts[0]>=2){counts[0]--;counts[1]++}
+    else if(counts[1]>=1&&counts[0]>=1){counts[1]--;counts[0]++}
+  }
   var list=[];
   ["melee","flyer","heavy"].forEach(function(t,i){
     for(var k=0;k<counts[i];k++)list.push(t);
@@ -476,7 +590,8 @@ function removeObstacle(ob){
 }
 /* 佈局座標：x = u（會跟區塊主闊縮放）、z = -v（入口 0、出口 -depth） */
 function layoutPoint(sec,x,z,inset){
-  var p=clampLocal(sec,x*sec.xScale,-z,inset==null?2:inset);
+  /* 障礙佈局左右翻轉（種子決定）：同一 layout 都有兩種擺法 */
+  var p=clampLocal(sec,x*sec.xScale*(sec.layoutFlip||1),-z,inset==null?2:inset);
   return{u:p.u,v:p.v,x:p.u,z:-p.v};
 }
 function crate(sec,theme,x,z,stack,ry,rng,raw){
@@ -572,14 +687,30 @@ function wallRun(sec,theme,x,z,len,ry){
   }
   return grp;
 }
-/* footprint 周邊牆：逐 rect 邊切段，扣走內部接邊同入口/出口開口 */
-function buildPerimeterWalls(sec,theme){
+/* footprint 周邊牆：逐 rect 邊切段，扣走內部接邊同入口/出口開口。
+   開口唔可以成段 portal 闊度照扣：portal 闊過鄰區 footprint
+   接邊嗰陣（斜向區北邊只得 -6..18、Boss 閘闊 24 開口 -12..12；
+   東/西入 Boss 通道臂只闊 16、閘開口闊 24），扣晒就會喺開口
+   邊緣留一段冇牆望穿地圖外（seed 844778）。所以開口段要逐段
+   查鄰區 footprint 喺牆外側接唔接得住，接唔住嗰段照砌牆，
+   真出口先留空。 */
+function buildPerimeterWalls(sec,theme,planByKey){
   var shape=sec.shape,rects=shape.rects;
   var portals=(sec.portals||[]).map(function(pt){
-    return{edge:pt.side,c:pt.c,w:pt.width};});
-  function inPortal(edge,mid){
-    return portals.some(function(p){
-      return p.edge===edge&&Math.abs(mid-p.c)<p.w/2-.01;
+    return{edge:pt.side,c:pt.c,w:pt.width,to:pt.to};});
+  function portalAt(edge,mid){
+    for(var i=0;i<portals.length;i++){
+      var p=portals[i];
+      if(p.edge===edge&&Math.abs(mid-p.c)<p.w/2-.01)return p;
+    }
+    return null;
+  }
+  function neighborCovers(p,mu,mv,nu,nv){
+    var nb=planByKey&&planByKey[p.to];
+    if(!nb)return true; /* 冇鄰區資料就跟舊行為留開口 */
+    var w=secToWorld(sec,mu-nu*.6,mv-nv*.6);
+    return nb.rectsWorld.some(function(r){
+      return w.x>=r.x0-.01&&w.x<=r.x1+.01&&w.z>=r.z0-.01&&w.z<=r.z1+.01;
     });
   }
   rects.forEach(function(rect){
@@ -601,6 +732,15 @@ function buildPerimeterWalls(sec,theme){
         [p.c-p.w/2,p.c+p.w/2].forEach(function(c){
           if(c>e.a&&c<e.b)cuts.push(c);
         });
+        /* 鄰區 footprint 邊界座標都要切：成段只用中點判定會
+           誤判——中點接得住但段尾接唔住嗰截照樣冇牆
+           （回復區南臂 -8..8 對斜向閘前區 -18..6，6..8 缺牆）。 */
+        var nb=planByKey&&planByKey[p.to];
+        if(nb)nb.rectsWorld.forEach(function(rw){
+          var cs=horiz?[rw.x0-sec.origin.x,rw.x1-sec.origin.x]
+            :[sec.origin.z-rw.z0,sec.origin.z-rw.z1];
+          cs.forEach(function(c){if(c>e.a&&c<e.b)cuts.push(c)});
+        });
       });
       cuts.sort(function(x,y){return x-y});
       for(var i=0;i<cuts.length-1;i++){
@@ -609,7 +749,8 @@ function buildPerimeterWalls(sec,theme){
         var mu=horiz?mid:e.fixed,mv=horiz?e.fixed:mid;
         /* 外側一點仲喺 footprint 入面 = 內部接邊，唔起牆 */
         if(localPointInShape(shape,mu-e.nu*.15,mv-e.nv*.15,0))continue;
-        if(inPortal(e.edge,mid))continue;
+        var portal=portalAt(e.edge,mid);
+        if(portal&&neighborCovers(portal,mu,mv,e.nu,e.nv))continue;
         /* 本地 xz：x=u, z=-v；內法線 n=(nu,-nv)；牆方向 d=(n.z,-n.x) */
         var nx=e.nu,nz=-e.nv,dx=nz,dz=-nx;
         var ry=Math.atan2(-dz,dx);
@@ -740,6 +881,13 @@ function buildLayout(sec,theme,rng,barrelSpots){
       crate(sec,theme,-6,zN+13,true,null,rng);crate(sec,theme,6,zN+13,true,null,rng);
       B(0,zS-22);B(-11,mid-11);
       break;
+    case "preboss":
+      /* 固定小區零怪：回復裝置喺中央（buildHealDevice），
+         角落少少箱同燈柱，唔好阻通道 */
+      crate(sec,theme,-9,-14,true,null,rng,true);
+      crate(sec,theme,9,-34,false,null,rng,true);
+      lightPole(sec,theme,-10,-24,true);lightPole(sec,theme,10,-24,true);
+      break;
     case "boss": {
       var ring2=new THREE.Mesh(new THREE.RingGeometry(5.4,6.1,48),
         new THREE.MeshBasicMaterial({color:0xffd83d,side:THREE.DoubleSide}));
@@ -824,26 +972,39 @@ function buildEdgeFrame(secA,secB,edge,theme){
   LEVEL.wallFadeables.push({grp:grp,kind:"gate",opacity:.16,boxes:[horizF?
     [edge.x-pw/2-1.8,0,edge.z-1.1,edge.x+pw/2+1.8,9.3,edge.z+1.1]:
     [edge.x-1.1,0,edge.z-pw/2-1.8,edge.x+1.1,9.3,edge.z+pw/2+1.8]]});
-  if(!edge.locked)return null;
+  if(!edge.locked&&edge.kind!=="seal")return null;
+  /* seal 邊（回復區→Boss）：平時開放冇能量牆，玩家入 Boss 區
+     深處先封鎖，唔俾返回復區重用/走出 Boss 區。 */
+  var isSeal=edge.kind==="seal";
   var energy=new THREE.Mesh(new THREE.PlaneGeometry(pw-1,6.6),
     new THREE.MeshBasicMaterial({color:0xff4757,transparent:true,opacity:.34,
       side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false}));
   energy.position.set(0,3.3,0);energy.renderOrder=6;grp.add(energy);
+  /* 能量牆/光帶唔入遮擋淡出：applyFade 會 cache 首次見到嘅
+     opacity 做 base，開閘後先俾淡出掃到嗰陣 base=0，封鎖動畫
+     寫返 .34 之後一有 fade 變化就俾覆寫返 0，成幅牆消失。
+     改由 updateLevel 逐幀跟 openT 同閘框 _fadeAmt 自己計
+     opacity（真擋視線半透明但有下限，封鎖後持續可見）。 */
+  energy.userData._noFade=true;
   var bands=[];
   for(var i=0;i<4;i++){
     var band=part(grp,box(pw-1,.22,.12),0xff8a9b,0,1+i*1.7,.1,
       {mat:glowMat(0xff6b81,.8),outline:false,shadow:false});
-    band.material=band.material.clone();bands.push(band);
+    band.material=band.material.clone();
+    band.userData._noFade=true;bands.push(band);
   }
-  var gate={grp:grp,energy:energy,bands:bands,openT:0,edge:edge,
+  var gate={grp:grp,energy:energy,bands:bands,openT:isSeal?1:0,edge:edge,
     x:edge.x,z:edge.z,heading:edge.heading,width:pw,
-    from:edge.a,to:edge.b};
-  secA.gates.push(gate);LEVEL.bossGate=gate;
+    from:edge.a,to:edge.b,seal:isSeal};
+  if(isSeal){energy.visible=false;bands.forEach(function(b){b.visible=false})}
+  secA.gates.push(gate);
+  if(isSeal)LEVEL.sealGate=gate;else LEVEL.bossGate=gate;
   return gate;
 }
 /* 核心/寶箱位置：候選點入面揀離障礙同出口最遠、喺 footprint 內嘅 */
-function deviceSpot(sec){
-  var candidates=[[0,38],[-12,38],[12,38],[0,10],[-12,10],[12,10],[0,24],[-16,24],[16,24]];
+function deviceSpot(sec,rng){
+  var candidates=[[0,38],[-12,38],[12,38],[0,10],[-12,10],[12,10],[0,24],[-16,24],[16,24],
+    [-8,32],[8,32],[-8,16],[8,16]];
   var best=null,bestScore=-1;
   candidates.forEach(function(c){
     if(!localPointInShape(sec.shape,c[0],c[1],3))return;
@@ -855,14 +1016,15 @@ function deviceSpot(sec){
     var dPortal=1e9;
     sec.portals.forEach(function(pt){
       dPortal=Math.min(dPortal,Math.hypot(pt.x-w.x,pt.z-w.z));});
-    var score=Math.min(dObs,10)+Math.min(dPortal,14);
+    /* 種子擾動：核心/寶箱位置每局唔同，但仍偏好離障礙同出口遠 */
+    var score=Math.min(dObs,10)+Math.min(dPortal,14)+(rng?rng()*7:0);
     if(score>bestScore){bestScore=score;best={u:c[0],v:c[1],x:w.x,z:w.z}}
   });
   if(!best){var w2=secToWorld(sec,0,24);best={u:0,v:24,x:w2.x,z:w2.z}}
   return best;
 }
-function buildCoreDevice(sec,theme){
-  var spot=deviceSpot(sec);
+function buildCoreDevice(sec,theme,rng){
+  var spot=deviceSpot(sec,rng);
   var grp=new THREE.Group();grp.position.set(spot.u,0,-spot.v);sec.grp.add(grp);
   part(grp,cyl(2.2,2.7,.7,18),theme.wallDark,0,.35,0,{receive:true});
   part(grp,cyl(1.1,1.5,1.6,12),theme.wall,0,1.4,0);
@@ -885,8 +1047,8 @@ function buildCoreDevice(sec,theme){
   sec.core={grp:grp,core:core,halo:halo,shield:shield,obstacle:coreOb,x:spot.x,z:spot.z,
     u:spot.u,v:spot.v,collected:false};
 }
-function buildRewardChest(sec,theme){
-  var spot=deviceSpot(sec);
+function buildRewardChest(sec,theme,rng){
+  var spot=deviceSpot(sec,rng);
   var grp=new THREE.Group();grp.position.set(spot.u,0,-spot.v);sec.grp.add(grp);
   part(grp,cyl(2.5,2.9,.5,18),theme.wallDark,0,.25,0,{receive:true});
   part(grp,box(3.2,1.7,2.2),0x8a5a2e,0,1.35,0,{receive:true});
@@ -904,6 +1066,55 @@ function buildRewardChest(sec,theme){
   var chestOb=addObstacle(sec,spot.u,spot.v,2.4,3.2,grp,"crate");
   sec.chest={grp:grp,lid:lid,gem:gem,shield:shield,obstacle:chestOb,x:spot.x,z:spot.z,
     u:spot.u,v:spot.v,opened:false};
+}
+
+/* 回復裝置：Boss 閘後回復區中央，行近 E 使用一次回滿 HP，
+   用後變暗唔可再用；滿血唔消耗（tryUseHealDevice）。 */
+function buildHealDevice(sec,theme){
+  var grp=new THREE.Group();grp.position.set(0,0,-24);sec.grp.add(grp);
+  part(grp,cyl(2.4,2.9,.6,18),theme.wallDark,0,.3,0,{receive:true});
+  part(grp,cyl(1,1.4,1.7,12),theme.wall,0,1.4,0);
+  var ring=new THREE.Mesh(new THREE.RingGeometry(2.9,3.35,36),
+    new THREE.MeshBasicMaterial({color:0x51ff8a,side:THREE.DoubleSide,
+      transparent:true,opacity:.9}));
+  ring.rotation.x=-Math.PI/2;ring.position.y=.06;grp.add(ring);
+  var crossV=part(grp,box(.85,2.6,.85),0x1fd66a,0,3.6,0,
+    {mat:glowMat(0x1fd66a,.9),outline:false,shadow:false});
+  var crossH=part(grp,box(2.6,.85,.85),0x1fd66a,0,3.6,0,
+    {mat:glowMat(0x1fd66a,.9),outline:false,shadow:false});
+  var halo=new THREE.Mesh(new THREE.SphereGeometry(2.3,20,14),
+    new THREE.MeshBasicMaterial({color:0x51ff8a,transparent:true,opacity:.16,
+      side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false}));
+  halo.position.y=3.4;halo.renderOrder=7;grp.add(halo);
+  var w=secToWorld(sec,0,24);
+  var ob=addObstacle(sec,0,24,2.1,4.6,grp,"pillar");
+  sec.heal={grp:grp,cross:[crossV,crossH],ring:ring,halo:halo,obstacle:ob,
+    x:w.x,z:w.z,used:false};
+}
+export var healPromptActive=false;
+export function tryUseHealDevice(){
+  if(!LEVEL.active||G.mode!=="playing")return false;
+  var sec=LEVEL.sections.filter(function(s){return s.heal})[0];
+  if(!sec||sec.heal.used)return false;
+  if(Math.hypot(P.x-sec.heal.x,P.z-sec.heal.z)>4.6)return false;
+  if(P.hp>=P.maxHp){
+    spawnDmgNum(P.x,P.y+2.9,P.z,"HP 全滿・唔消耗","ice",16);
+    SFX.empty();return true;
+  }
+  sec.heal.used=true;
+  P.hp=P.maxHp;P.healT=.8;
+  sec.heal.cross.forEach(function(c){
+    c.material=c.material.clone();c.material.color.setHex(0x3a4a42);
+    c.material.opacity=.35;c.material.blending=THREE.NormalBlending;
+  });
+  sec.heal.ring.material.color.setHex(0x3a4a42);
+  sec.heal.ring.material.opacity=.4;
+  sec.heal.halo.visible=false;
+  LEVEL.objectiveSig="";
+  spawnParticles(sec.heal.x,2.6,sec.heal.z,70,0x51ff8a,8,.9,1.5,5,5);
+  showBanner("✚ 回復裝置","HP 已回滿・裝置已用完",false,2000);
+  SFX.heal();updateHUD(true);
+  return true;
 }
 
 /* ---------- 敵人生成可達性（grid BFS） ----------
@@ -1095,12 +1306,15 @@ export function buildLevel(quest,seed){
   LEVEL.showAll=false;LEVEL.wallBoxes=[];LEVEL.wallFadeables=[];LEVEL.turns=0;
   LEVEL.headings=plan.headings;LEVEL.edges=plan.edges;
   LEVEL.coresCollected=0;LEVEL.coresTotal=plan.coreTotal;LEVEL.profile=plan.profile;
-  LEVEL.bossGateOpen=false;LEVEL.bossGateSealed=false;LEVEL.bossGate=null;
+  LEVEL.template=plan.template;LEVEL.templateName=plan.templateName;
+  LEVEL.mapMirror=plan.mapMirror;
+  LEVEL.bossGateOpen=false;LEVEL.bossGateSealed=false;LEVEL.bossGate=null;LEVEL.sealGate=null;
   LEVEL.removedShortcuts=plan.removedShortcuts;
   LEVEL.rewardKind=plan.rewardKind;LEVEL.validation=plan.validation;
   obstacles.length=0;levelColliders.length=0;
   var barrelSpots=[];
-  var secByKey={};
+  var secByKey={},planByKey={};
+  plan.sections.forEach(function(ps){planByKey[ps.key]=ps});
   plan.sections.forEach(function(ps,index){
     var def=ps.def,shape=ps.shape;
     var sec={def:def,id:ps.key,key:ps.key,role:ps.role,index:index,
@@ -1109,10 +1323,11 @@ export function buildLevel(quest,seed){
       entry:ps.entry,exit:ps.exit,origin:ps.origin,rectsWorld:ps.rectsWorld,
       portals:ps.portals,neighbors:ps.neighbors,gx:ps.gx,gy:ps.gy,
       coreCandidate:ps.coreCandidate,hasCore:ps.hasCore,reward:ps.reward,
+      layoutFlip:ps.layoutFlip||1,
       depth:shape.depth,xScale:Math.min(1.08,shape.mainWidth/38),
-      spawned:ps.role==="start",cleared:ps.role==="start",
+      spawned:ps.role==="start"||ps.role==="preboss",cleared:ps.role==="start"||ps.role==="preboss",
       visited:ps.role==="start",queue:[],spawnTimer:0,gates:[],gate:null,
-      core:null,chest:null,enemyInset:1.3,total:0,baseCount:ps.count};
+      core:null,chest:null,heal:null,enemyInset:1.3,total:0,baseCount:ps.count};
     secByKey[sec.key]=sec;
     var bx0=1e9,bx1=-1e9,bz0=1e9,bz1=-1e9;
     sec.rectsWorld.forEach(function(rw){
@@ -1134,10 +1349,11 @@ export function buildLevel(quest,seed){
       floor.position.set((rect[0]+rect[2])/2,ri*.003,-(rect[1]+rect[3])/2);
       floor.receiveShadow=true;sec.grp.add(floor);
     });
-    buildPerimeterWalls(sec,theme);
+    buildPerimeterWalls(sec,theme,planByKey);
     buildLayout(sec,theme,rng,barrelSpots);
-    if(sec.hasCore)buildCoreDevice(sec,theme);
-    if(sec.reward)buildRewardChest(sec,theme);
+    if(sec.hasCore)buildCoreDevice(sec,theme,rng);
+    if(sec.reward)buildRewardChest(sec,theme,rng);
+    if(sec.role==="preboss")buildHealDevice(sec,theme);
     /* 敵人組成 + 生成位置：先砌 BFS 可達 grid，生成點只揀
        入口去到、玩家打到嘅位置，唔生入封閉口袋。 */
     sec.navGrids={small:buildNavGrid(sec,barrelSpots,.85),
@@ -1183,7 +1399,7 @@ export function clearLevel(){
   levelGroup.visible=false;
   LEVEL.active=false;LEVEL.sections=[];LEVEL.current=0;LEVEL.objectiveSig="";
   LEVEL.wallBoxes=[];LEVEL.wallFadeables=[];LEVEL.edges=[];LEVEL.coresCollected=0;
-  LEVEL.bossGateOpen=false;LEVEL.bossGateSealed=false;LEVEL.bossGate=null;LEVEL.validation=null;
+  LEVEL.bossGateOpen=false;LEVEL.bossGateSealed=false;LEVEL.bossGate=null;LEVEL.sealGate=null;LEVEL.validation=null;healPromptActive=false;
   levelColliders.length=0;
   resetArenaObstacles();
   var obj=$("objective");if(obj)obj.classList.add("hidden");
@@ -1201,7 +1417,8 @@ export function levelInfo(){
     currentKey:LEVEL.sections[LEVEL.current]?LEVEL.sections[LEVEL.current].key:null,
     totalSections:LEVEL.sections.length,
     totalEnemies:LEVEL.totalEnemies,meshCount:LEVEL.meshCount,
-    profile:LEVEL.profile||null,
+    profile:LEVEL.profile||null,template:LEVEL.template||null,
+    templateName:LEVEL.templateName||null,mapMirror:LEVEL.mapMirror||1,
     width:LEVEL.xMax-LEVEL.xMin,length:LEVEL.zMax-LEVEL.zMin,
     bounds:{xMin:LEVEL.xMin,xMax:LEVEL.xMax,zMin:LEVEL.zMin,zMax:LEVEL.zMax},
     zMin:LEVEL.zMin,zMax:LEVEL.zMax,
@@ -1212,6 +1429,10 @@ export function levelInfo(){
     coreSections:LEVEL.sections.filter(function(s){return s.hasCore})
       .map(function(s){return s.key}),
     bossGateOpen:LEVEL.bossGateOpen,bossGateSealed:LEVEL.bossGateSealed,
+    sealGate:LEVEL.sealGate?{x:LEVEL.sealGate.x,z:LEVEL.sealGate.z,heading:LEVEL.sealGate.heading,openT:LEVEL.sealGate.openT,
+      energyVisible:LEVEL.sealGate.energy.visible,energyOpacity:LEVEL.sealGate.energy.material.opacity}:null,
+    bossGate:LEVEL.bossGate?{x:LEVEL.bossGate.x,z:LEVEL.bossGate.z,heading:LEVEL.bossGate.heading,openT:LEVEL.bossGate.openT,
+      energyVisible:LEVEL.bossGate.energy.visible,energyOpacity:LEVEL.bossGate.energy.material.opacity}:null,
     removedShortcuts:LEVEL.removedShortcuts.slice(),
     rewardKind:LEVEL.rewardKind,validation:LEVEL.validation,
     sections:LEVEL.sections.map(function(s){
@@ -1228,6 +1449,7 @@ export function levelInfo(){
         coreCollected:s.core?s.core.collected:null,
         corePos:s.core?{x:s.core.x,z:s.core.z}:null,
         reward:s.reward,chestOpened:s.chest?s.chest.opened:null,
+        healUsed:s.heal?s.heal.used:null,healPos:s.heal?{x:s.heal.x,z:s.heal.z}:null,
         chestPos:s.chest?{x:s.chest.x,z:s.chest.z}:null,
         gateOpen:s.gate?s.gate.openT>=1:null};
     })};
@@ -1275,25 +1497,22 @@ export function levelPlayerClamp(){
   }
   var p=clampToRects(allRects,P.x,P.z,.8,seamOk);
   P.x=p.x;P.z=p.z;
-  if(LEVEL.bossGate&&(!LEVEL.bossGateOpen||LEVEL.bossGateSealed)){
-    var gate=LEVEL.bossGate;
+  /* 兩道閘：Boss 閘（閘前區→回復區）未集齊核心擋喺閘外；
+     封鎖閘（回復區→Boss）入 Boss 後封鎖擋喺閘內，
+     唔俾返回復區重用或走出 Boss 區。 */
+  [[LEVEL.bossGate,!LEVEL.bossGateOpen,-.9],
+   [LEVEL.sealGate,LEVEL.bossGateSealed,.9]].forEach(function(cfg){
+    var gate=cfg[0];if(!gate||!cfg[1])return;
     var f=DIRS[gate.heading],r=dirRight(gate.heading);
     var relX=P.x-gate.x,relZ=P.z-gate.z;
     var along=relX*f.x+relZ*f.z,across=relX*r.x+relZ*r.z;
-    if(Math.abs(across)<gate.width/2+.5){
-      if(!LEVEL.bossGateOpen){
-        /* 未集齊核心：擋喺閘外（along 負 = 閘門大廳側） */
-        if(along>-.9&&along<7){
-          P.x=gate.x+f.x*-.9+r.x*across;
-          P.z=gate.z+f.z*-.9+r.z*across;
-        }
-      }else if(along<.9&&along>-7){
-        /* 入咗 Boss 區閘門封鎖：擋喺閘內，唔俾走返出嚟 */
-        P.x=gate.x+f.x*.9+r.x*across;
-        P.z=gate.z+f.z*.9+r.z*across;
-      }
+    if(Math.abs(across)>=gate.width/2+.5)return;
+    var lim=cfg[2];
+    if(lim<0?(along>lim&&along<7):(along<lim&&along>-7)){
+      P.x=gate.x+f.x*lim+r.x*across;
+      P.z=gate.z+f.z*lim+r.z*across;
     }
-  }
+  });
   for(var ci=0;ci<2;ci++)levelColliders.forEach(function(c){
     if(P.y>c.h-.25)return;
     var nx=clamp(P.x,c.x0,c.x1),nz=clamp(P.z,c.z0,c.z1);
@@ -1307,8 +1526,11 @@ export function levelPlayerClamp(){
 }
 export function gateBlocksProjectile(prevX,prevZ,newX,newZ,y){
   if(!LEVEL.active||y>6.6)return false;
-  if(LEVEL.bossGate&&(!LEVEL.bossGateOpen||LEVEL.bossGateSealed)){
-    var gate=LEVEL.bossGate;
+  var gatesToBlock=[];
+  if(LEVEL.bossGate&&!LEVEL.bossGateOpen)gatesToBlock.push(LEVEL.bossGate);
+  if(LEVEL.sealGate&&LEVEL.bossGateSealed)gatesToBlock.push(LEVEL.sealGate);
+  for(var gi=0;gi<gatesToBlock.length;gi++){
+    var gate=gatesToBlock[gi];
     var f=DIRS[gate.heading],r=dirRight(gate.heading);
     var a0=(prevX-gate.x)*f.x+(prevZ-gate.z)*f.z;
     var a1=(newX-gate.x)*f.x+(newZ-gate.z)*f.z;
@@ -1342,6 +1564,10 @@ function updateObjective(){
     text="🎯 清除敵機（剩 "+remain+"）・寶箱封鎖中 ・ "+coreText;
   }else if(sec.chest&&!sec.chest.opened&&sec.cleared){
     text="🎁 寶箱封鎖解除・行近開啟 ・ "+coreText;
+  }else if(sec.role==="preboss"){
+    text=sec.heal&&!sec.heal.used?
+      "✚ 回復裝置可用一次・行近㩒 E 回滿 HP ・ "+coreText:
+      "✚ 回復裝置已用完・前往 Boss 區 ・ "+coreText;
   }else if(sec.role==="gate"&&!LEVEL.bossGateOpen){
     text="🔒 Boss 閘門封鎖・收集核心開啟 ・ "+coreText+
       (remain&&!sec.cleared?" ・ 殘敵 "+remain:"");
@@ -1353,7 +1579,7 @@ function updateObjective(){
     text="🎯 探索區域 ・ "+coreText;
   }
   var sig=[sec.key,remain,LEVEL.coresCollected,sec.cleared?1:0,
-    sec.core&&sec.core.collected?1:0,sec.chest&&sec.chest.opened?1:0,
+    sec.core&&sec.core.collected?1:0,sec.chest&&sec.chest.opened?1:0,sec.heal&&sec.heal.used?1:0,
     LEVEL.bossGateOpen?1:0,LEVEL.bossGateSealed?1:0,G.bossSpawned?1:0].join("|");
   if(sig===LEVEL.objectiveSig)return;
   LEVEL.objectiveSig=sig;
@@ -1534,7 +1760,7 @@ function drawMap(cv,full){
   ctx.strokeStyle="rgba(190,225,255,.35)";ctx.lineWidth=1*u;
   walls.forEach(function(w){drawSeg(w.axis,w.c,w.a,w.b)});
   /* 全地圖標記：只標已到達區域入面嘅核心/寶箱，唔洩露未探索位置 */
-  var coresDrawn=0,chestsDrawn=0;
+  var coresDrawn=0,chestsDrawn=0,healsDrawn=0;
   if(full){
     visited.forEach(function(sec){
       if(sec.core){
@@ -1551,6 +1777,16 @@ function drawMap(cv,full){
           ctx.strokeStyle="#111";ctx.lineWidth=2*u;ctx.stroke();
         }
         coresDrawn++;
+      }
+      if(sec.heal){
+        var ex=mx(sec.heal.x),ez=mz(sec.heal.z),es=9*u;
+        ctx.fillStyle=sec.heal.used?"rgba(143,182,217,.45)":"#51ff8a";
+        ctx.strokeStyle=sec.heal.used?"#8fb6d9":"#111";ctx.lineWidth=2*u;
+        ctx.beginPath();
+        ctx.rect(ex-es*.35,ez-es,es*.7,es*2);
+        ctx.rect(ex-es,ez-es*.35,es*2,es*.7);
+        ctx.fill();ctx.stroke();
+        healsDrawn++;
       }
       if(sec.chest){
         var hx=mx(sec.chest.x),hz=mz(sec.chest.z),hs=10*u;
@@ -1576,7 +1812,7 @@ function drawMap(cv,full){
   ctx.strokeStyle="#111";ctx.lineWidth=1.6*u;ctx.stroke();
   if(full){
     fullMapStats.visitedDrawn=visited.length;fullMapStats.scale=sc;
-    fullMapStats.coresDrawn=coresDrawn;fullMapStats.chestsDrawn=chestsDrawn;
+    fullMapStats.coresDrawn=coresDrawn;fullMapStats.chestsDrawn=chestsDrawn;fullMapStats.healsDrawn=healsDrawn;
     fullMapStats.frames++;
   }else{
     mapStats.visitedDrawn=visited.length;mapStats.scale=sc;mapStats.frames++;
@@ -1622,7 +1858,8 @@ export function updateLevel(dt){
     LEVEL.current=idx;G.wave=idx+1;LEVEL.objectiveSig="";
     var sec0=LEVEL.sections[idx];
     if(sec0.role!=="boss"&&sec0.role!=="start"&&!sec0.spawned)
-      showBanner("新區域",sec0.hasCore?"核心裝置受護盾保護":
+      showBanner("新區域",sec0.role==="preboss"?"✚ 回復裝置可用一次":
+        sec0.hasCore?"核心裝置受護盾保護":
         sec0.reward?"寶箱封鎖中":"清除敵機",false,1500);
   }
   var sec=LEVEL.sections[LEVEL.current];
@@ -1753,11 +1990,11 @@ export function updateLevel(dt){
       }
     }
   });
-  /* Boss 閘封鎖：玩家行入 Boss 區深處（along>2.5）就關閘，
-     能量牆返嚟封出口，Boss 戰期間唔俾走返出嚟；
+  /* 封鎖閘：玩家行入 Boss 區深處（along>2.5）就關閘，
+     能量牆返嚟封出口，Boss 戰期間唔俾返回復區/走出嚟；
      擊殺/死亡入 ending 後由結算/返大廳流程清狀態。 */
-  if(LEVEL.bossGate&&LEVEL.bossGateOpen&&!LEVEL.bossGateSealed){
-    var bg=LEVEL.bossGate,bf=DIRS[bg.heading];
+  if(LEVEL.sealGate&&LEVEL.bossGateOpen&&!LEVEL.bossGateSealed){
+    var bg=LEVEL.sealGate,bf=DIRS[bg.heading];
     var bAlong=(P.x-bg.x)*bf.x+(P.z-bg.z)*bf.z;
     var bossSec0=LEVEL.sections.filter(function(s){return s.role==="boss"})[0];
     if(bossSec0&&LEVEL.current===bossSec0.index&&bAlong>2.5){
@@ -1767,22 +2004,53 @@ export function updateLevel(dt){
       spawnParticles(bg.x,4,bg.z,60,0xff4757,9,.9,1.5,5,5);
     }
   }
-  if(LEVEL.bossGate){
-    var gate=LEVEL.bossGate;
-    var target=(LEVEL.bossGateOpen&&!LEVEL.bossGateSealed)?1:0;
+  /* 兩道閘能量牆逐幀強制跟 openT 寫 visible/opacity/scale：
+     唔只喺 openT 變化嗰陣寫，免俾其他系統（遮擋淡出 cache
+     base opacity）覆寫到封鎖後消失。真擋視線嗰陣跟閘框
+     _fadeAmt 半透明，但有下限（energy 最低 .34*.45≈.15、
+     bands 最低 .8*.3=.24），封鎖後持續可見。 */
+  [[LEVEL.bossGate,LEVEL.bossGateOpen?1:0],
+   [LEVEL.sealGate,LEVEL.bossGateSealed?0:1]].forEach(function(cfg){
+    var gate=cfg[0];if(!gate)return;
+    var target=cfg[1];
     if(gate.openT!==target){
       gate.openT=target>gate.openT?Math.min(target,gate.openT+dt/.8):
         Math.max(target,gate.openT-dt/.5);
-      var t=gate.openT;
-      gate.energy.material.color.setHex(LEVEL.bossGateSealed?0xff4757:0x51ff8a);
-      gate.energy.material.opacity=.34*(1-t);
-      gate.energy.scale.y=1-t*.92;
-      gate.energy.position.y=3.3*(1-t*.92);
-      gate.energy.visible=t<1;
-      gate.bands.forEach(function(b){
-        b.material.opacity=.8*(1-t);b.visible=t<1;
-      });
     }
+    var t=gate.openT,amt=gate.grp.userData._fadeAmt||0;
+    gate.energy.material.color.setHex(
+      gate.seal||!LEVEL.bossGateOpen?0xff4757:0x51ff8a);
+    gate.energy.material.opacity=.34*(1-t)*(1-amt*.55);
+    gate.energy.scale.y=1-t*.92;
+    gate.energy.position.y=3.3*(1-t*.92);
+    gate.energy.visible=t<1;
+    gate.bands.forEach(function(b){
+      b.material.opacity=.8*(1-t)*(1-amt*.7);b.visible=t<1;
+    });
+  });
+  /* 回復裝置提示：行近出 [E]，滿血提示唔消耗，用後變暗 */
+  var healSec=LEVEL.sections.filter(function(s){return s.heal})[0];
+  var healNear=healSec&&Math.hypot(P.x-healSec.heal.x,P.z-healSec.heal.z)<=4.6;
+  healPromptActive=!!healNear;
+  var ip=$("interactPrompt"),ti=$("tInteract");
+  if(healNear){
+    if(healSec.heal.used){
+      ip.innerHTML="✚ 回復裝置 ・ 已用完";
+      ti.textContent="已用完";
+    }else if(P.hp>=P.maxHp){
+      ip.innerHTML="<b>[E]</b> 回復裝置 ・ HP 全滿（唔消耗）";
+      ti.textContent="回復";
+    }else{
+      ip.innerHTML="<b>[E]</b> 使用回復裝置 ・ 回滿 HP（只限一次）";
+      ti.textContent="回復";
+    }
+    ip.classList.remove("hidden");ti.classList.remove("hidden");
+    if(!healSec.heal.used){
+      healSec.heal.cross.forEach(function(c){c.rotation.y+=dt*1.6});
+      healSec.heal.halo.material.opacity=.13+Math.sin(performance.now()*.005)*.05;
+    }
+  }else{
+    ip.classList.add("hidden");ti.classList.add("hidden");
   }
   var bossSec=LEVEL.sections.filter(function(s){return s.role==="boss"})[0];
   if(bossSec&&LEVEL.current===bossSec.index&&!G.bossSpawned){
