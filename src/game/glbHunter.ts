@@ -74,6 +74,7 @@ var prevGrounded = true;
 var saberGraceT = 0, lastSaberClip = null;
 var aimBones = null;      /* 瞄準修正用骨（setupModel 時 cache） */
 var aimW = 0;             /* 瞄準修正權重 0..1，平滑 blend in/out */
+var supportW = 0;         /* 原地雙手壓炮權重 0..1（企定射擊先入） */
 var legBones = null;      /* idle 釘腳 IK 用腿骨（setupModel 時 cache） */
 var idleFootTargets = null; /* idle 平均站姿腳踝位（wrap 本地座標） */
 var idlePinW = 1;         /* idle 釘腳權重 0..1，進出 idle 平滑 blend */
@@ -127,6 +128,68 @@ export function glbInfo() {
         var local = wrap.parent.worldToLocal(fp3);
         info.feet[s] = [+local.x.toFixed(4), +local.y.toFixed(4), +local.z.toFixed(4)];
       });
+    }
+    /* 原地壓炮量度：權重、左手腕同炮頂壓點距離、胸 yaw */
+    info.supportW = +supportW.toFixed(3);
+    if (aimBones && aimBones.lHand && weaponRefs.buster) {
+      var lh = new THREE.Vector3(); aimBones.lHand.getWorldPosition(lh);
+      var tp = weaponRefs.buster.localToWorld(new THREE.Vector3(.14, .36, -.28));
+      info.leftHandToSupport = +lh.distanceTo(tp).toFixed(3);
+      var bp2 = new THREE.Vector3(); weaponRefs.buster.getWorldPosition(bp2);
+      info.leftHandToBusterAxis = +Math.hypot(
+        lh.clone().sub(bp2).addScaledVector(fwd, -lh.clone().sub(bp2).dot(fwd)).length()
+      ).toFixed(3);
+    }
+    /* 左臂高度量度：肘要低過肩同頭，前臂唔好橫過視線。
+       高度用角色本地 y；視線距離係左前臂線段去頭部向前射線
+       （頭至前方 3 單位）嘅最短距離，越大越唔遮。 */
+    if (aimBones && aimBones.lArm && aimBones.lFore && aimBones.lHand &&
+        aimBones.head && wrap.parent) {
+      var ls = new THREE.Vector3(), le = new THREE.Vector3(),
+        lw = new THREE.Vector3(), hd = new THREE.Vector3();
+      aimBones.lArm.getWorldPosition(ls); aimBones.lFore.getWorldPosition(le);
+      aimBones.lHand.getWorldPosition(lw); aimBones.head.getWorldPosition(hd);
+      var toLocalY = function (p) {
+        return wrap.parent.worldToLocal(p.clone()).y;
+      };
+      var segDist = function (p1, p2, p3, p4) {
+        var d1 = p2.clone().sub(p1), d2 = p4.clone().sub(p3),
+          r = p1.clone().sub(p3);
+        var a = d1.dot(d1), e = d2.dot(d2), f = d2.dot(r);
+        var s = 0, t = 0;
+        if (a > 1e-8 && e > 1e-8) {
+          var c = d1.dot(r), b = d1.dot(d2), den = a * e - b * b;
+          s = den > 1e-8 ? THREE.MathUtils.clamp((b * f - c * e) / den, 0, 1) : 0;
+          t = (b * s + f) / e;
+          if (t < 0) { t = 0; s = THREE.MathUtils.clamp(-c / a, 0, 1); }
+          else if (t > 1) { t = 1; s = THREE.MathUtils.clamp((b - c) / a, 0, 1); }
+        }
+        return p1.clone().addScaledVector(d1, s)
+          .distanceTo(p3.clone().addScaledVector(d2, t));
+      };
+      info.leftArmPose = {
+        shoulderY: +toLocalY(ls).toFixed(3),
+        elbowY: +toLocalY(le).toFixed(3),
+        handY: +toLocalY(lw).toFixed(3),
+        headY: +toLocalY(hd).toFixed(3),
+        elbowBelowShoulder: +(toLocalY(ls) - toLocalY(le)).toFixed(3),
+        elbowBelowHead: +(toLocalY(hd) - toLocalY(le)).toFixed(3),
+        forearmToSight: +segDist(le, lw, hd,
+          hd.clone().addScaledVector(fwd, 3)).toFixed(3),
+        upperArmToSight: +segDist(ls, le, hd,
+          hd.clone().addScaledVector(fwd, 3)).toFixed(3)
+      };
+    }
+    if (aimBones && aimBones.lArm && aimBones.rArm) {
+      var lp2 = new THREE.Vector3(), rp2 = new THREE.Vector3();
+      aimBones.lArm.getWorldPosition(lp2); aimBones.rArm.getWorldPosition(rp2);
+      var ld = lp2.sub(rp2); ld.y = 0;
+      if (ld.lengthSq() > 1e-6) {
+        ld.normalize();
+        var cf = new THREE.Vector3().crossVectors(ld, new THREE.Vector3(0, 1, 0)).normalize();
+        info.chestYawDeg = +(Math.atan2(
+          new THREE.Vector3().crossVectors(fwd, cf).y, fwd.dot(cf)) * 180 / Math.PI).toFixed(1);
+      }
     }
     /* 頭部 yaw 對角色前方（瞄準穩定驗證；+ = 望向左） */
     if (aimBones && aimBones.head) {
@@ -656,6 +719,8 @@ function setupModel(hero, gltf) {
   weaponRefs = attachWeapons(wrap);
   if (!weaponRefs) throw new Error('GLB hand bones not found');
   aimBones = {
+    spine: findBone(wrap, 'mixamorigSpine'),
+    spine1: findBone(wrap, 'mixamorigSpine1'),
     chest: findBone(wrap, 'mixamorigSpine2') || findBone(wrap, 'mixamorigSpine1'),
     neck: findBone(wrap, 'mixamorigNeck'), head: findBone(wrap, 'mixamorigHead'),
     rArm: findBone(wrap, 'mixamorigRightArm'), rFore: findBone(wrap, 'mixamorigRightForeArm'),
@@ -756,10 +821,50 @@ function aimBoneDir(bone, child, targetDir, w) {
   var q = new THREE.Quaternion().setFromUnitVectors(cur, targetDir);
   rotateBoneWorld(bone, q, w);
 }
+/* 兩骨 IK（左臂壓炮用）：end 骨去到 targetWorld，肘 pole 方向
+   由呼叫者俾（向下向外，唔好拗入身體）；end 骨方向還原 clip
+   原本方向再由呼叫者微調手腕。 */
+function solveArmIK(upBone, loBone, endBone, targetWorld, w, poleDir) {
+  if (!upBone || !loBone || !endBone || w <= 0) return;
+  upBone.updateWorldMatrix(true, true);
+  var S = new THREE.Vector3(), E = new THREE.Vector3(), H = new THREE.Vector3();
+  upBone.getWorldPosition(S); loBone.getWorldPosition(E); endBone.getWorldPosition(H);
+  var endQ = new THREE.Quaternion(); endBone.getWorldQuaternion(endQ);
+  var L1 = S.distanceTo(E), L2 = E.distanceTo(H);
+  if (L1 < 1e-5 || L2 < 1e-5) return;
+  var toT = targetWorld.clone().sub(S);
+  var dist = THREE.MathUtils.clamp(toT.length(),
+    Math.abs(L1 - L2) + .001, L1 + L2 - .001);
+  if (toT.lengthSq() < 1e-8) return;
+  var axis = toT.normalize();
+  var T = S.clone().addScaledVector(axis, dist);
+  var pole = poleDir.clone().addScaledVector(axis, -poleDir.dot(axis));
+  if (pole.lengthSq() < 1e-6) return;
+  pole.normalize();
+  var a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist);
+  var h = Math.sqrt(Math.max(L1 * L1 - a * a, 0));
+  var Ed = S.clone().addScaledVector(axis, a).addScaledVector(pole, h);
+  aimBoneDir(upBone, loBone, Ed.sub(S).normalize(), w);
+  loBone.updateWorldMatrix(true, true);
+  loBone.getWorldPosition(E);
+  aimBoneDir(loBone, endBone, T.sub(E).normalize(), w);
+  endBone.updateWorldMatrix(true, false);
+  var pq = new THREE.Quaternion();
+  if (endBone.parent) endBone.parent.getWorldQuaternion(pq);
+  endBone.quaternion.slerp(pq.invert().multiply(endQ), w);
+  endBone.updateWorldMatrix(false, true);
+}
 function applyAimPose(dt, info, aiming) {
   var target = aiming ? 1 : 0;
   var rate = aiming ? 16 : 10;
   aimW += (target - aimW) * (1 - Math.exp(-rate * dt));
+  /* 原地壓炮：企定（grounded + 低速）射擊/蓄力先入，左手壓炮頂、
+     身體正向穩定；移動/空中維持舊姿勢（左臂向後平衡、胸側身）。
+     入出都平滑，連射期間保持，唔會每發彈跳入跳出。 */
+  var supportTarget = aiming && info.grounded && info.hSpeed <= .9 ? 1 : 0;
+  supportW += (supportTarget - supportW) *
+    (1 - Math.exp(-(supportTarget > supportW ? 9 : 12) * dt));
+  if (supportTarget === 0 && supportW < .001) supportW = 0;
   if (aimW < .001) { aimW = target === 0 ? 0 : aimW; if (!aiming) return; }
   if (!aimBones || !wrap || !weaponRefs) return;
   var w = aimW;
@@ -773,10 +878,12 @@ function applyAimPose(dt, info, aiming) {
   var left = right.clone().negate();
   /* 後座：發射後炮口輕微上跳再回復；二段蓄力輕微震顫 */
   var pitch = 0;
-  if (recoilT > 0) pitch += Math.sin(Math.min(1, recoilT / .2) * Math.PI) * .09 * recoilStr;
+  /* 雙手壓住：後座同二段蓄力震顫都克制啲，穩定感嚟自呢度 */
+  if (recoilT > 0) pitch += Math.sin(Math.min(1, recoilT / .2) * Math.PI) * .09 * recoilStr *
+    (1 - .45 * supportW);
   var aimDir = fwd.clone().addScaledVector(up, Math.tan(pitch));
   if (info.charging && info.chargeLv >= 2)
-    aimDir.y += Math.sin(performance.now() * .045) * .012;
+    aimDir.y += Math.sin(performance.now() * .045) * .012 * (1 - .7 * supportW);
   aimDir.normalize();
   /* 胸側身：由肩線量目前胸 facing，轉到目標偏移（右肩後） */
   if (aimBones.chest && aimBones.lArm && aimBones.rArm) {
@@ -788,16 +895,33 @@ function applyAimPose(dt, info, aiming) {
       var chestFwd = new THREE.Vector3().crossVectors(leftDir, up).normalize();
       var cur = Math.atan2(
         new THREE.Vector3().crossVectors(fwd, chestFwd).y, fwd.dot(chestFwd));
-      var delta = .34 - cur;
+      /* 移動瞄準胸側身 .34；原地壓炮身體正向瞄準方向（目標 0），
+         唔好左扭右扭。修正分攤落腰/中脊/胸，成條脊一齊正，
+         唔係得胸口擰返正、腰仲扭住。 */
+      var delta = .34 * (1 - supportW) - .08 * supportW - cur;
       while (delta > Math.PI) delta -= Math.PI * 2;
       while (delta < -Math.PI) delta += Math.PI * 2;
+      var lowShare = .3 * supportW, midShare = .3 * supportW;
+      if (aimBones.spine && lowShare > 0)
+        rotateBoneWorld(aimBones.spine,
+          new THREE.Quaternion().setFromAxisAngle(up, delta * lowShare), w);
+      if (aimBones.spine1 && aimBones.spine1 !== aimBones.chest && midShare > 0)
+        rotateBoneWorld(aimBones.spine1,
+          new THREE.Quaternion().setFromAxisAngle(up, delta * midShare), w);
       rotateBoneWorld(aimBones.chest,
-        new THREE.Quaternion().setFromAxisAngle(up, delta), w);
+        new THREE.Quaternion().setFromAxisAngle(up,
+          delta * (1 - lowShare - midShare)), w);
     }
   }
-  /* 右臂：上臂+前臂都前伸水平（手炮炮臂） */
-  aimBoneDir(aimBones.rArm, aimBones.rFore, aimDir, w);
-  aimBoneDir(aimBones.rFore, aimBones.rHand, aimDir, w);
+  /* 右臂：上臂+前臂都前伸（手炮炮臂）。原地壓炮時右臂輕微
+     向身體中線收兼向下斜，成支炮降低少少，左手壓炮頂嗰陣
+     唔使舉到遮住視線；炮口方向由下面手腕修正保持正前方，
+     唔受臂角度影響。移動瞄準維持水平前伸。 */
+  var armDir = aimDir.clone()
+    .addScaledVector(left, Math.tan(.26 * supportW))
+    .addScaledVector(up, -Math.tan(.24 * supportW)).normalize();
+  aimBoneDir(aimBones.rArm, aimBones.rFore, armDir, w);
+  aimBoneDir(aimBones.rFore, aimBones.rHand, armDir, w);
   /* 腕：炮口 +Z 對正瞄準方向、炮身頂部向上（clip 手腕扭轉唔再帶歪炮） */
   if (aimBones.rHand && weaponRefs.buster) {
     aimBones.rHand.updateWorldMatrix(true, true);
@@ -832,7 +956,7 @@ function applyAimPose(dt, info, aiming) {
       headFwd.normalize();
       var headDelta = Math.atan2(
         new THREE.Vector3().crossVectors(headFwd, fwd).y, headFwd.dot(fwd));
-      var fix = headDelta * .88;
+      var fix = headDelta * (.88 + .08 * supportW); /* 壓炮時頭再穩啲 */
       if (aimBones.neck)
         rotateBoneWorld(aimBones.neck,
           new THREE.Quaternion().setFromAxisAngle(up, fix * .45), w);
@@ -840,13 +964,43 @@ function applyAimPose(dt, info, aiming) {
         new THREE.Quaternion().setFromAxisAngle(up, fix * .55), w);
     }
   }
-  /* 左臂：向後下方平衡 */
+  /* 左臂：移動/空中向後下方平衡（舊姿勢）；原地壓炮改兩骨 IK，
+     左手放喺炮身上面，掌心向下壓住炮頂，手指順炮身向前。
+     目標點用炮身本地座標換算（本地 x+ = 角色左側、炮軸 y=.05）：
+     壓點揀炮身中後段（z=-.28、半徑約 .31），唔好壓到太前令
+     左臂伸直橫過面；手腕喺炮頂左上方少少，掌心貼炮頂
+     唔穿模唔懸空，左肘留喺低處，前臂由低處斜上壓炮。 */
   var lUpper = fwd.clone().multiplyScalar(-.45)
     .addScaledVector(up, -.8).addScaledVector(left, .4).normalize();
   var lFore = fwd.clone().multiplyScalar(-.7)
     .addScaledVector(up, -.55).addScaledVector(left, .3).normalize();
-  aimBoneDir(aimBones.lArm, aimBones.lFore, lUpper, w);
-  aimBoneDir(aimBones.lFore, aimBones.lHand, lFore, w);
+  aimBoneDir(aimBones.lArm, aimBones.lFore, lUpper, w * (1 - supportW));
+  aimBoneDir(aimBones.lFore, aimBones.lHand, lFore, w * (1 - supportW));
+  if (supportW > .001 && weaponRefs.buster) {
+    weaponRefs.buster.updateWorldMatrix(true, false);
+    var supportTargetPos = weaponRefs.buster.localToWorld(
+      new THREE.Vector3(.14, .05 + .31, -.28));
+    /* 肘 pole 主要向下、輕微向左貼身側：上臂放低貼身，
+       前臂斜上壓炮頂，唔好成隻左臂橫喺視線高度。 */
+    var elbowPole = up.clone().multiplyScalar(-1.35)
+      .addScaledVector(left, .3).addScaledVector(fwd, -.1).normalize();
+    solveArmIK(aimBones.lArm, aimBones.lFore, aimBones.lHand,
+      supportTargetPos, w * supportW, elbowPole);
+    /* 手腕：掌心向下壓住炮頂，手指指向前方沿炮身，唔好反手拗住 */
+    if (aimBones.lHand) {
+      var hz = fwd.clone();
+      var hy = up.clone().negate();
+      var hx = new THREE.Vector3().crossVectors(hy, hz).normalize();
+      hy = new THREE.Vector3().crossVectors(hz, hx).normalize();
+      var desiredHandQ = new THREE.Quaternion()
+        .setFromRotationMatrix(new THREE.Matrix4().makeBasis(hx, hy, hz));
+      var lpq = new THREE.Quaternion();
+      if (aimBones.lHand.parent) aimBones.lHand.parent.getWorldQuaternion(lpq);
+      aimBones.lHand.quaternion.slerp(
+        lpq.invert().multiply(desiredHandQ), w * supportW);
+      aimBones.lHand.updateWorldMatrix(false, true);
+    }
+  }
 }
 
 /* 空中 clip 選擇：vy 高過 blend 窗口播 jump（scrub），
