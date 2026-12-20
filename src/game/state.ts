@@ -34,6 +34,7 @@ export var G={
   time:0,kills:0,jaCount:0,wave:0,shake:0,hitstop:0,
   spawnQueue:[],spawnTimer:0,betweenTimer:0,bossSpawned:false,endTimer:0,victory:false,
   camYaw:0,camPitch:.32,lockTarget:null,lastAttackAt:-9,dragMode:false,lastLockTry:0,
+  autoAim:false,autoAimTarget:null,padItemSel:0,padConnected:false, /* 手掣 L2 按住自動瞄準 / 方向左右選定道具格（□ 使用） */
   testMode:false,slowMotion:false,animTime:0 /* 測試模式只存記憶體，唔入 SAVE，重新整理即關 */
 };
 export var P={
@@ -99,7 +100,7 @@ export function spawnEnemy(type,x,z){
   SFX.teleport();
   return e;
 }
-export function clearEnemies(){enemies.forEach(function(e){scene.remove(e.grp)});enemies=[];G.lockTarget=null}
+export function clearEnemies(){enemies.forEach(function(e){scene.remove(e.grp)});enemies=[];G.lockTarget=null;G.autoAim=false;G.autoAimTarget=null}
 /* 集中清理關卡場景：所有離開任務路徑（勝利/死亡結算、放棄返大廳）
    同開始新任務前都經呢度，唔好逐條路徑散修。
    清：敵人/Boss、掉落視覺、爆桶、投射物同所有戰鬥特效（clearFx）、
@@ -111,7 +112,7 @@ export function clearQuestScene(keepLevel){
   /* keepLevel：startQuest 生成地圖後 resetGame 用，唔清區塊物件/爆桶 */
   if(!keepLevel){clearBarrels();clearLevel()}
   G.spawnQueue=[];G.spawnTimer=0;G.betweenTimer=0;G.endTimer=0;
-  G.bossSpawned=false;G.wave=0;G.clearT=0;G.lockTarget=null;
+  G.bossSpawned=false;G.wave=0;G.clearT=0;G.lockTarget=null;G.autoAim=false;G.autoAimTarget=null;
   G.shake=0;G.hitstop=0;
   P.charging=false;P.chargeT=0;P.chargeLv=0;P.saberT=0;P.dashT=0;
   hero.refs.blade.visible=false;hero.refs.bladeCore.visible=false;
@@ -175,7 +176,7 @@ export function enterLobby(acceptedQuestId){
   P.x=-21.5;P.y=0;P.z=0;P.vx=P.vy=P.vz=0;P.ry=Math.PI/2;P.tanks=2;
   P.charging=false;P.chargeT=0;P.saberStage=0;P.saberCd=0;P.dashCd=0;
   P.iframes=0;P.dead=false;P.hurtT=0;P.healT=0;
-  G.camYaw=-Math.PI/2;G.camPitch=.3;G.shake=0;G.hitstop=0;G.lockTarget=null;
+  G.camYaw=-Math.PI/2;G.camPitch=.3;G.shake=0;G.hitstop=0;G.lockTarget=null;G.autoAim=false;G.autoAimTarget=null;
   hero.grp.visible=true;hero.grp.rotation.set(0,P.ry,0);
   hero.grp.position.set(P.x,0,P.z);
   applyEquipment(true);
@@ -188,7 +189,7 @@ export function enterLobby(acceptedQuestId){
   $("waveLabel").textContent=aq?"已接任務 ACCEPTED":"獵人總部 HUNTER HQ";
   $("remainLabel").textContent="任務";$("killLabel").textContent="已完成";
   $("remainNum").textContent="—";$("timerNum").textContent="--:--";
-  $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E</b> 轉鏡頭<br>行近櫃台㩒 <b>E</b> 互動 ・ 櫃台接任務 → 櫃台右邊傳送點出發 ・ 右前換裝<br><b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3</div>";
+  $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E</b> 轉鏡頭<br>行近櫃台㩒 <b>E</b> 互動 ・ 櫃台接任務 → 櫃台右邊傳送點出發 ・ 右前換裝<br><b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3<br>🎮 <b>DualShock</b> 左搖桿移動・右搖桿瞄準・<b>R2</b> 攻擊/蓄力・<b>△</b> 跳・<b>○</b> Dash・<b>✕/L1/R1</b> 技能 1/2/3・<b>按住 L2</b> 自動瞄準・方向<b>上下</b>切武器・<b>左右</b>選道具格・<b>□</b> 用道具・<b>✕/L3</b> 互動（有提示時）・<b>R3</b> 地圖・<b>Options</b> 暫停・<b>Share</b> 調較</div>";
   if(aq)showBanner("已接任務",aq.name+" ・ 前往傳送點出發",false,2400);
   else showBanner("獵人總部","左邊總部資訊 ・ 中間任務櫃台接任務 ・ 接好去櫃台右邊傳送點出發",false,2200);
   updateAcceptedQuestUI();
@@ -204,7 +205,7 @@ export function resetToTitle(){
   G.acceptedQuestId=null;G.teleporting=false;G.seed=0;G.drops=[];
   G.time=0;G.kills=0;G.jaCount=0;G.wave=0;G.shake=0;G.hitstop=0;
   G.spawnQueue=[];G.spawnTimer=0;G.betweenTimer=0;G.bossSpawned=false;
-  G.endTimer=0;G.victory=false;G.camYaw=0;G.camPitch=.32;G.lockTarget=null;
+  G.endTimer=0;G.victory=false;G.camYaw=0;G.camPitch=.32;G.lockTarget=null;G.autoAim=false;G.autoAimTarget=null;
   G.dragMode=false;G.testMode=false;G.slowMotion=false;
   clearQuestScene();spawnBarrels(); /* 標題背景 arena 預設四桶，同初載一致 */
   setThemeTint(null);setLobbyVisible(false);resetTeleportFx();
@@ -273,7 +274,7 @@ export function startQuest(questId,seed){
   $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E / ←→↑↓</b> 轉鏡頭・準星瞄準（準星變黃=打中敵人）<br>"+
     "<b>左鍵</b> 普攻（手炮長按蓄力 / 光劍三段）・ <b>Tab/Z/滾輪</b> 切換武器 palette<br>"+
     "<b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> 備用能源罐<br>"+
-    "<b>M</b> 全地圖 ・ <b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3</div>";
+    "<b>M</b> 全地圖 ・ <b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3<br>🎮 <b>DualShock</b> 左搖桿移動・右搖桿瞄準・<b>R2</b> 攻擊/蓄力・<b>△</b> 跳・<b>○</b> Dash・<b>✕/L1/R1</b> 技能 1/2/3・<b>按住 L2</b> 自動瞄準・方向<b>上下</b>切武器・<b>左右</b>選道具格・<b>□</b> 用道具・<b>✕/L3</b> 互動（有提示時）・<b>R3</b> 地圖・<b>Options</b> 暫停・<b>Share</b> 調較</div>";
   beginLevel();
   lockPointer();
   return true;

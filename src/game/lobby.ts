@@ -980,7 +980,7 @@ export function setLobbyVisible(v){
 }
 
 /* ---------- interact prompt ----------
-   由 FACILITIES registry 驅動：enabled 設施出 [E] 提示，
+   由 FACILITIES registry 驅動：enabled 設施出 [E/✕] 提示，
    籌備中（enabled:false）只出狀態提示，唔開假介面。 */
 export var nearStation=null;
 export var nearFacility=null;
@@ -998,7 +998,7 @@ export function updateInteract(){
   if(nearFacility&&nearFacility.type==="teleport"){
     var aq=acceptedQuest();
     if(aq){
-      el.innerHTML="<b>[E]</b> 傳送出發 ・ "+aq.name;
+      el.innerHTML="<b>[E/✕]</b> 傳送出發 ・ "+aq.name;
       $("tInteract").textContent="出發";
     }else{
       el.innerHTML="🌀 傳送點 ・ 先去任務櫃台接任務";
@@ -1007,7 +1007,7 @@ export function updateInteract(){
     el.classList.remove("hidden");
     $("tInteract").classList.remove("hidden");
   }else if(nearFacility&&nearFacility.enabled){
-    el.innerHTML="<b>[E]</b> "+nearFacility.action+" ・ "+nearFacility.name;
+    el.innerHTML="<b>[E/✕]</b> "+nearFacility.action+" ・ "+nearFacility.name;
     el.classList.remove("hidden");
     $("tInteract").textContent=nearFacility.action;
     $("tInteract").classList.remove("hidden");

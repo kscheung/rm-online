@@ -26,15 +26,26 @@ export var TUNE_DEFAULTS = {
   /* 鏡頭 */
   crosshairTop: 35,     /* 準星高度（screen top %，直屏 +2.5） */
   shoulder: 1.55,       /* 肩位偏移（直屏按比例） */
-  camDist: 9.6          /* 鏡頭距離（直屏按比例） */
+  camDist: 9.6,         /* 鏡頭距離（直屏按比例） */
+  /* 控制器 */
+  padCamSens: 1,        /* 右搖桿鏡頭靈敏度倍率 */
+  autoAimCamSpeed: 20   /* L2 自動瞄準鏡頭跟隨速度（/秒，指數趨近） */
 };
 export var TUNE = Object.assign({}, TUNE_DEFAULTS);
 
 var LS_KEY = 'rm-online-tune-v1';
+var LS_MIG_AUTOAIM20 = 'rm-online-tune-mig-autoaim20';
 try {
   var saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
   if (saved) for (var k in TUNE_DEFAULTS)
     if (typeof saved[k] === 'number' && isFinite(saved[k])) TUNE[k] = saved[k];
+  /* 2026-12-20 跟隨速度預設 12→20：舊 localStorage 值一次性遷移覆蓋，
+     之後用戶喺面板再改（含改返 12）照尊重，唔再覆蓋 */
+  if (!localStorage.getItem(LS_MIG_AUTOAIM20)) {
+    TUNE.autoAimCamSpeed = 20;
+    localStorage.setItem(LS_MIG_AUTOAIM20, '1');
+    localStorage.setItem(LS_KEY, JSON.stringify(TUNE));
+  }
 } catch (e) { /* localStorage 唔可用照用預設 */ }
 
 function saveTune() {
@@ -75,6 +86,10 @@ var GROUPS = [
     ['crosshairTop', '準星高度 %', 20, 50, .5],
     ['shoulder', '肩位偏移', 0, 2.5, .05],
     ['camDist', '鏡頭距離', 6, 14, .2]
+  ]],
+  ['控制器', [
+    ['padCamSens', '右搖桿鏡頭靈敏度', .3, 3, .05],
+    ['autoAimCamSpeed', '自動瞄準鏡頭跟隨速度', 2, 24, .5]
   ]]
 ];
 

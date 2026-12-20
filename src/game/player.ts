@@ -8,7 +8,7 @@ import { damageBarrel, damageEnemy } from './damage';
 import { fireProjectile, lockRing, screenFlash, showJAPop, spawnArc, spawnBolt, spawnDmgNum, spawnGhost, spawnParticles, toScreen } from './fx';
 import { updateHUD } from './hud';
 import { updateGlbHero } from './glbHunter';
-import { joyVec, keys, updateKeyboardCamera } from './input';
+import { joyVec, keys, padVec, updateKeyboardCamera } from './input';
 import { LOBBY_BOUNDS, lobbyColliders } from './lobby';
 import { SAVE, consumeItem, consumableCount, currentPalette, currentWeaponItem, setActivePalette, skillUnlocked, switchPalette } from './save';
 import { EQUIPMENT_BY_ID } from './equipment';
@@ -27,14 +27,164 @@ export function moveInput(){
   var x=0,z=0;
   if(keys.KeyW)z-=1;if(keys.KeyS)z+=1;
   if(keys.KeyA)x-=1;if(keys.KeyD)x+=1;
-  x+=joyVec.x;z+=joyVec.y;
+  x+=joyVec.x+padVec.x;z+=joyVec.y+padVec.y;
   var len=Math.hypot(x,z);if(len>1){x/=len;z/=len}
   return {x:x,z:z,len:Math.min(1,len)};
 }
 export function facingTarget(){
-  /* 高位準星瞄準：射擊/蓄力/光劍一律面向鏡頭 yaw，唔再俾
-     soft lock 目標扯走面向——準星指邊，角色就向邊。 */
+  /* 高位準星瞄準：射擊/蓄力/光劍一律面向鏡頭 yaw，準星指邊
+     角色就向邊。例外：手掣按住 L2 自動瞄準期間面向鎖定目標。 */
+  var t=G.autoAim?G.autoAimTarget:null;
+  if(t&&t.alive)return Math.atan2(t.x-P.x,t.z-P.z);
   return Math.atan2(-Math.sin(G.camYaw),-Math.cos(G.camYaw));
+}
+/* ---- 手掣 L2 自動瞄準 ----
+   按住 L2 鎖定準星附近/前方最啱嘅敵人：瞄準點吸附敵人中心、
+   角色面向目標、鏡頭緩緩跟向目標（updateLock），右搖桿左右
+   flick 切換目標（switchAutoAimTarget）。放開 L2 即解除，返
+   普通準星。鍵鼠唔加自動瞄準（右鍵/F 維持技能 1）。 */
+var AUTO_AIM_RANGE=48,AUTO_AIM_ANGLE=.65; /* 約 37° 錐形 */
+function autoAimLos(e){
+  if(!LEVEL.active)return true;
+  var o={x:P.x,y:P.y+1.9,z:P.z};
+  var dx=e.x-o.x,dy=(e.y+e.height*.55)-o.y,dz=e.z-o.z;
+  var dist=Math.hypot(dx,dy,dz);if(dist<.01)return true;
+  var d={x:dx/dist,y:dy/dist,z:dz/dist};
+  for(var i=0;i<LEVEL.wallBoxes.length;i++){
+    var t=rayBoxT(o,d,LEVEL.wallBoxes[i]);
+    if(t>=0&&t<dist-1.2)return false; /* 牆擋住唔鎖 */
+  }
+  return true;
+}
+function autoAimCandidates(){
+  var ray=crosshairRay(),o=ray.origin,d=ray.dir,out=[];
+  enemies.forEach(function(e){
+    if(!e.alive||e.spawnT>0)return;
+    var cx=e.x-o.x,cy=e.y+e.height*.55-o.y,cz=e.z-o.z;
+    var dist=Math.hypot(cx,cy,cz);
+    if(dist>AUTO_AIM_RANGE+14)return;
+    var pd=Math.hypot(e.x-P.x,e.z-P.z);
+    if(pd>AUTO_AIM_RANGE)return;
+    var ang=Math.acos(clamp((cx*d.x+cy*d.y+cz*d.z)/dist,-1,1));
+    if(ang>AUTO_AIM_ANGLE)return;
+    if(!autoAimLos(e))return;
+    out.push({e:e,ang:ang,dist:pd,score:ang*2+pd/AUTO_AIM_RANGE*.35});
+  });
+  return out.sort(function(a,b){return a.score-b.score});
+}
+/* 鏡頭跟隨校準：舊版只將 camYaw 慢慢轉向「角色→目標」方向，
+   冇 pitch、冇計肩位偏移同準星 35% 高，目標自然唔會落喺準星
+   （近距離/高低差大嗰陣偏得仲勁）。而家直接解理想 camYaw/
+   camPitch，令目標中心投影正好落喺準星 NDC (0, crosshairNdcY)：
+   - yaw 解析解：準星 ray 同鏡頭 forward 平行但俾肩位偏移 S
+     推去角色右邊，要目標喺 ray 上面，camYaw 要比「背向目標」
+     多轉 asin(S/R)（R=目標水平距離）。
+   - pitch 二分法：用 loop.updateCamera 同一條鏡頭構造式
+     （距離/肩位/注視高度/向上瞄抬注視點/地面夾高）模擬投影，
+     解到目標 NDC Y = 準星 NDC Y。
+   目標移動用相對速度預測 lead=1.5/跟隨速度，抵銷指數趨近嘅
+   穩態落後；跟隨速度 TUNE.autoAimCamSpeed（調較面板）。 */
+var autoAimTrack={t:null,dx:0,dy:0,dz:0,vx:0,vy:0,vz:0};
+function autoAimCamParams(){
+  return {dist:TUNE.camDist*(camera.aspect<1?13.2/9.6:1),
+    shoulder:TUNE.shoulder*(camera.aspect<1?1.15/1.55:1)};
+}
+function autoAimNdcY(yaw,pitch,tx,ty,tz){
+  var cp2=autoAimCamParams(),dist=cp2.dist,shoulder=cp2.shoulder;
+  var cp=Math.cos(pitch),sp=Math.sin(pitch);
+  var rightX=Math.cos(yaw),rightZ=-Math.sin(yaw);
+  var px=P.x+Math.sin(yaw)*dist*cp+rightX*shoulder;
+  var py=Math.max(P.y+2.05+sp*dist,.7);
+  var pz=P.z+Math.cos(yaw)*dist*cp+rightZ*shoulder;
+  var lx=P.x+rightX*shoulder,ly=P.y+2.05+Math.max(0,-sp)*4.2,lz=P.z+rightZ*shoulder;
+  var fx=lx-px,fy=ly-py,fz=lz-pz,fl=Math.hypot(fx,fy,fz)||1;
+  fx/=fl;fy/=fl;fz/=fl;
+  /* camera right=(cosYaw,0,-sinYaw)，up=right×forward */
+  var ux=-rightZ*fy,uy=rightZ*fx-rightX*fz;
+  var uz=rightX*fy;
+  var vx=tx-px,vy=ty-py,vz=tz-pz;
+  var fwd=vx*fx+vy*fy+vz*fz;
+  if(fwd<.01)return -9;
+  return ((vx*ux+vy*uy+vz*uz)/fwd)/Math.tan(camera.fov*Math.PI/360);
+}
+function autoAimWantPitch(yaw,tx,ty,tz){
+  var target=crosshairNdcY(),lo=-.45,hi=.98;
+  if(autoAimNdcY(yaw,lo,tx,ty,tz)>=target)return lo;
+  if(autoAimNdcY(yaw,hi,tx,ty,tz)<=target)return hi;
+  for(var i=0;i<18;i++){
+    var mid=(lo+hi)/2;
+    if(autoAimNdcY(yaw,mid,tx,ty,tz)<target)lo=mid;else hi=mid;
+  }
+  return (lo+hi)/2;
+}
+export function updateAutoAim(dt){
+  if(!G.autoAim||G.mode!=="playing"){G.autoAimTarget=null;autoAimTrack.t=null;return null}
+  dt=dt>0?Math.min(dt,.05):1/60;
+  var t=G.autoAimTarget;
+  if(t&&(!t.alive||t.spawnT>0||
+     Math.hypot(t.x-P.x,t.z-P.z)>AUTO_AIM_RANGE+6||!autoAimLos(t)))
+    t=G.autoAimTarget=null;
+  if(!t){
+    var c=autoAimCandidates();
+    t=G.autoAimTarget=c.length?c[0].e:null;
+  }
+  if(t){
+    var dx=t.x-P.x,dy=(t.y+t.height*.55)-P.y,dz=t.z-P.z;
+    var tr=autoAimTrack;
+    if(tr.t!==t){tr.t=t;tr.vx=tr.vy=tr.vz=0}
+    else{
+      var kv=1-Math.exp(-dt*8);
+      tr.vx=lerp(tr.vx,clamp((dx-tr.dx)/dt,-14,14),kv);
+      tr.vy=lerp(tr.vy,clamp((dy-tr.dy)/dt,-10,10),kv);
+      tr.vz=lerp(tr.vz,clamp((dz-tr.dz)/dt,-14,14),kv);
+    }
+    tr.dx=dx;tr.dy=dy;tr.dz=dz;
+    var rate=Math.max(.5,TUNE.autoAimCamSpeed||20),lead=1.5/rate; /* 角度+鏡頭位置雙重 lag，lead 要大過 1/rate 先抵銷得晒（實測） */
+    var tx=P.x+dx+tr.vx*lead,ty=P.y+dy+tr.vy*lead,tz=P.z+dz+tr.vz*lead;
+    var R=Math.max(Math.hypot(tx-P.x,tz-P.z),.001);
+    var shoulder=autoAimCamParams().shoulder;
+    var wantYaw=Math.atan2(tx-P.x,tz-P.z)-Math.PI+
+      Math.asin(clamp(shoulder/R,-1,1));
+    var wantPitch=autoAimWantPitch(wantYaw,tx,ty,tz);
+    var k=1-Math.exp(-dt*rate);
+    G.camYaw+=angDiff(wantYaw,G.camYaw)*k;
+    G.camPitch=clamp(lerp(G.camPitch,wantPitch,k),-.45,.98);
+  }else autoAimTrack.t=null;
+  return t;
+}
+export function switchAutoAimTarget(dir){
+  if(!G.autoAim||G.mode!=="playing")return null;
+  var c=autoAimCandidates();
+  if(!c.length)return null;
+  var cur=G.autoAimTarget;
+  if(!cur||c.length===1){G.autoAimTarget=c[0].e;return G.autoAimTarget}
+  /* 以目標相對鏡頭嘅水平 bearing 排序，揀 dir 方向下一個，wrap */
+  var base=facingTarget();
+  var items=c.map(function(o){
+    return {e:o.e,b:angDiff(Math.atan2(o.e.x-P.x,o.e.z-P.z),base)};
+  }).sort(function(a,b){return a.b-b.b});
+  var idx=items.findIndex(function(o){return o.e===cur});
+  if(idx<0){G.autoAimTarget=c[0].e;return G.autoAimTarget}
+  /* bearing 正值 = 目標喺角色右邊（atan2 約定），右 flick 去正方向 */
+  idx=(idx+(dir>0?1:-1)+items.length)%items.length;
+  G.autoAimTarget=items[idx].e;
+  return G.autoAimTarget;
+}
+export function autoAimInfo(){
+  var t=G.autoAim?G.autoAimTarget:null;
+  var screen=null;
+  if(t){
+    /* 目標中心投影距準星中心幾多 px（驗證鏡頭跟隨對位用） */
+    var sp=toScreen(t.x,t.y+t.height*.55,t.z);
+    var cx=innerWidth/2;
+    var cy=innerHeight*(TUNE.crosshairTop+(camera.aspect<1?2.5:0))/100;
+    screen={x:sp.x,y:sp.y,dxPx:sp.x-cx,dyPx:sp.y-cy,
+      distPx:Math.hypot(sp.x-cx,sp.y-cy),behind:sp.behind};
+  }
+  return {held:!!G.autoAim,
+    target:t?{type:t.type,x:t.x,z:t.z,hp:t.hp}:null,
+    screen:screen,camYaw:G.camYaw,camPitch:G.camPitch,
+    itemSel:G.padItemSel};
 }
 export function isJustAttack(){
   var dt=G.time-G.lastAttackAt;
@@ -84,6 +234,10 @@ export function beginCharge(){
   if(G.mode!=="playing"||P.dead||P.charging)return;
   if(currentWeaponType()!=="buster")return;
   P.charging=true;P.chargeT=0;P.chargeLv=0;P.chargePinged=0;mouseChargeHeld=true;
+}
+/* 中斷取消蓄力（斷手掣/blur/入選單）：唔射出，狀態清乾淨 */
+export function cancelCharge(){
+  P.charging=false;P.chargeT=0;P.chargeLv=0;mouseChargeHeld=false;
 }
 export function releaseCharge(){
   if(!P.charging)return;P.charging=false;mouseChargeHeld=false;
@@ -149,6 +303,15 @@ export function crosshairRay(){
 }
 export function aimPoint(){
   var ray=crosshairRay(),o=ray.origin,d=ray.dir;
+  /* 自動瞄準鎖定中：瞄準點直接吸附敵人中心（射擊/冰散/電鏈
+     全部經 aimPoint/crosshairTarget，自然跟鎖定目標）。 */
+  var at=G.autoAim?G.autoAimTarget:null;
+  if(at&&at.alive&&G.mode==="playing"){
+    return {x:at.x,y:at.y+at.height*.55,z:at.z,target:at,
+      kind:"enemy",assist:true,autoAim:true,
+      dist:Math.hypot(at.x-o.x,at.y+at.height*.55-o.y,at.z-o.z),
+      dir:{x:d.x,y:d.y,z:d.z}};
+  }
   /* 角色前方先算命中：鏡頭同角色之間嘅牆/物件唔好做瞄準點，
      唔係子彈會向後飛。容許角色平面前少少（貼身敵人）。 */
   var playerT=(P.x-o.x)*d.x+(P.y+1.6-o.y)*d.y+(P.z-o.z)*d.z;
@@ -239,7 +402,7 @@ export function crosshairInfo(){
     viewportX:innerWidth/2,viewportY:innerHeight/2,
     visible:!!el&&getComputedStyle(el).display!=="none",
     hot:!!el&&el.classList.contains("hot"),
-    aim:aim?{x:aim.x,y:aim.y,z:aim.z,kind:aim.kind,assist:aim.assist,
+    aim:aim?{x:aim.x,y:aim.y,z:aim.z,kind:aim.kind,assist:aim.assist,autoAim:!!aim.autoAim,
       dist:aim.dist,target:aim.target?aim.target.type:null}:null
   };
 }
@@ -554,7 +717,7 @@ export function updatePlayer(dt){
   /* facing */
   var hSpeed=Math.hypot(P.vx,P.vz);
   var wantRy=null;
-  if(P.charging||P.attackAnimT>0)wantRy=facingTarget();
+  if(P.charging||P.attackAnimT>0||(G.autoAim&&G.autoAimTarget))wantRy=facingTarget();
   else if(mi.len>.15&&P.dashT<=0)wantRy=Math.atan2(wx,wz);
   if(wantRy!==null)P.ry+=angDiff(wantRy,P.ry)*Math.min(1,dt*16);
   /* charging */
@@ -923,14 +1086,16 @@ function saberPose(){
   p.armRx=lerp(-.2,.55,slash);p.armRz=-.4;p.elRx=-.65;p.wrRx=0;
   return p;
 }
-export function updateLock(){
-  /* Soft lock 而家只係準星指示：準星直接/吸附打中邊隻，
-     邊隻先有黃菱形 + 地面圈，準星同時變黃（hot）。
-     唔再自動鎖最近敵人，唔扯面向、唔 homing。 */
+export function updateLock(dt){
+  /* 準星指示：準星直接/吸附打中邊隻，邊隻有黃菱形 + 地面圈，
+     準星變黃（hot）。手掣按住 L2 自動瞄準期間改鎖定目標，
+     菱形/地面圈/準星一樣提示（cross 加 autoaim class）。 */
+  updateAutoAim(dt);
   var aim=aimPoint(),best=aim.target;
   G.lockTarget=best;
   var cross=$("cross");
-  if(cross)cross.classList.toggle("hot",!!best);
+  if(cross){cross.classList.toggle("hot",!!best);
+    cross.classList.toggle("autoaim",!!(G.autoAim&&G.autoAimTarget))}
   if(best){
     lockRing.visible=true;
     lockRing.position.set(best.x,.06,best.z);

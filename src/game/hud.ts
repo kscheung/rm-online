@@ -101,7 +101,7 @@ export function renderPaletteBar(){
     }).join("")+"|"+
     SAVE.palettes.map(function(p){return p.weapon?p.weapon.id:"-"}).join(",")+"|"+
     SAVE.subpalette.map(function(id){
-      return id?id+":"+consumableCount(id):"-"}).join(",")+"|"+G.mode+"|"+(G.testMode?"test":"");
+      return id?id+":"+consumableCount(id):"-"}).join(",")+"|sel"+(G.padConnected?G.padItemSel:-1)+"|"+G.mode+"|"+(G.testMode?"test":"");
   if(sig===paletteSig)return;
   paletteSig=sig;
   var groups=SAVE.palettes.map(function(p,i){
@@ -132,12 +132,12 @@ export function renderPaletteBar(){
   }).join("");
   var subHtml=SAVE.subpalette.map(function(id,i){
     var it=id&&EQUIPMENT_BY_ID[id];
-    if(!it)return "<button class='pal-sub empty' data-sub='"+i+
+    if(!it)return "<button class='pal-sub empty"+(G.padConnected&&i===G.padItemSel?" sel":"")+"' data-sub='"+i+
       "' title='快捷格 "+SUBPALETTE_KEYS[i]+" 未安排道具（大廳背包設定）'>"+
       "<span class='kbd'>"+SUBPALETTE_KEYS[i]+"</span><div class='ic'>—</div>"+
       "<div class='nm'>未安排</div></button>";
     var n=consumableCount(id);
-    return "<button class='pal-sub"+(n<=0?" cant":"")+"' data-sub='"+i+
+    return "<button class='pal-sub"+(n<=0?" cant":"")+(G.padConnected&&i===G.padItemSel?" sel":"")+"' data-sub='"+i+
       "' title='"+it.name+" x"+n+" ・ "+it.desc+"'>"+
       "<span class='kbd'>"+SUBPALETTE_KEYS[i]+"</span>"+
       "<div class='ic'>"+it.icon+"</div>"+

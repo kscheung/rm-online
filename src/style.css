@@ -100,6 +100,9 @@
     color:#111;border:2px solid #000;font-size:11px;font-weight:900;padding:0 5px;
     transform:skewX(8deg)}
   .pal-skill.cant,.pal-sub.cant{opacity:.45;filter:grayscale(.7)}
+  /* 手掣方向左右選定道具格：黃框高亮，□ 使用 */
+  .pal-sub.sel{border-color:#ffd83d;box-shadow:0 0 0 2px #ffd83d,0 0 14px rgba(255,216,61,.85),4px 4px 0 rgba(0,0,0,.55)}
+  .pal-sub.sel .kbd{background:#ff5e3a;color:#fff}
   .pal-skill.empty,.pal-sub.empty{opacity:.55}
   .pal-skill:active,.pal-sub:active,.pal-group:active{
     transform:skewX(-8deg) translate(2px,2px);box-shadow:2px 2px 0 rgba(0,0,0,.55)}
@@ -136,6 +139,9 @@
   body.playing:not(.lobby) #cross{display:block}
   #cross.hot svg g{stroke:#ffd83d}
   #cross.hot .dot{background:#ffd83d}
+  /* L2 自動瞄準鎖定中：準星轉橙紅，同普通吸附黃色分開 */
+  #cross.autoaim svg g{stroke:#ff5e3a}
+  #cross.autoaim .dot{background:#ff5e3a}
   #cross svg{width:100%;height:100%;overflow:visible}
   #cross .dot{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;background:#fff;border:1px solid #000;border-radius:50%}
   #jaText{position:absolute;left:50%;top:calc(var(--cross-top,35%) + 52px);transform:translateX(-50%) skewX(-10deg);font-weight:900;font-style:italic;font-size:15px;color:#ffd83d;text-shadow:2px 2px 0 #000;opacity:0;letter-spacing:.05em}
@@ -173,6 +179,17 @@
   .controls{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;margin:14px 0 4px;font-size:13px;font-weight:700;color:#e6f4ff}
   .controls div{display:flex;justify-content:space-between;gap:8px;border-bottom:2px dashed rgba(255,255,255,.18);padding:3px 0}
   .controls b{color:#ffd83d;white-space:nowrap}
+  /* title screen: keep whole card (incl. start button) on one screen */
+  .title-card{max-width:700px;padding:16px 22px 14px;overflow:hidden}
+  .title-card h1{font-size:clamp(28px,5.2vw,44px)}
+  .title-card .sub{font-size:13px;line-height:1.5}
+  .title-card .controls{margin:10px 0 2px;font-size:12px;gap:2px 16px}
+  .title-card .controls div{padding:2px 0}
+  .title-card .controls .controls-wide{grid-column:1/-1;align-items:flex-start}
+  .title-card .controls .controls-wide span{flex:0 0 auto}
+  .title-card .controls .controls-wide b{white-space:normal;text-align:right;line-height:1.45}
+  .title-card .bigbtn{margin-top:10px;padding:11px}
+  .title-card .fineprint{margin-top:8px}
   .bigbtn{display:block;width:100%;margin-top:16px;padding:13px;font-size:21px;font-weight:900;font-style:italic;letter-spacing:.12em;color:#111;
     background:linear-gradient(180deg,#ffe45e,#ffb800);border:4px solid #0a0a12;box-shadow:5px 5px 0 #000;transform:skewX(-8deg)}
   .bigbtn:hover{filter:brightness(1.07)} .bigbtn:active{transform:skewX(-8deg) translate(3px,3px);box-shadow:2px 2px 0 #000}
@@ -208,6 +225,16 @@
     #mission .sub{font-size:10.5px;white-space:nowrap}
     .controls{grid-template-columns:1fr;font-size:12.5px}
     .card{padding:16px 16px 14px}
+    .title-card{padding:12px 14px 10px}
+    .title-card h1{font-size:30px}
+    .title-card .sub{font-size:12px;line-height:1.45}
+    .title-card .controls{grid-template-columns:1fr 1fr;font-size:10.5px;gap:1px 10px;margin:8px 0 2px}
+    .title-card .controls div{flex-direction:column;gap:0;padding:2px 0}
+    .title-card .controls b{white-space:normal}
+    .title-card .controls .controls-wide{flex-direction:row;gap:8px}
+    .title-card .controls .controls-wide b{text-align:left}
+    .title-card .bigbtn{font-size:18px;padding:10px;margin-top:8px}
+    .title-card .fineprint{display:none}
     .map-card{max-width:min(860px,96vw);transform:none;padding:14px 16px 12px}
   .map-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
   .map-head h1{font-size:30px}
@@ -216,6 +243,15 @@
   .lg-core{color:#ffd83d}.lg-core-done{color:#8fb6d9}.lg-chest-done{color:#8fb6d9}.lg-player{color:#fff}
   #bossbar{width:88vw;top:calc(96px + env(safe-area-inset-top,0px))}
     #topbtns{top:auto;bottom:calc(252px + env(safe-area-inset-bottom,0px) + var(--bottom-padding,0px));right:auto;left:12px}
+  }
+  @media (max-height:720px){
+    .title-card{padding:10px 18px 10px}
+    .title-card h1{font-size:30px}
+    .title-card h1 br{display:none}
+    .title-card .sub{font-size:12px;line-height:1.4}
+    .title-card .controls{font-size:11px;margin:6px 0 0}
+    .title-card .bigbtn{margin-top:8px;padding:9px;font-size:18px}
+    .title-card .fineprint{display:none}
   }
   @media (prefers-reduced-motion:reduce){ #lockmark .diamond{animation:none} }
 
@@ -650,3 +686,16 @@
   #tuneCopyBox{width:100%;margin-top:6px;background:#0a1230;color:#cfeaff;
     border:2px solid #0a0a12;font-size:11px}
   #tuneCopyBox.hidden{display:none}
+
+  /* ---------- 控制器連接提示 + 選單焦點 ---------- */
+  #gamepadToast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));
+    transform:translateX(-50%);z-index:60;max-width:min(680px,94vw);
+    background:rgba(8,18,44,.94);border:3px solid #ffd83d;color:#fff;
+    box-shadow:4px 4px 0 rgba(0,0,0,.55);padding:10px 16px;
+    font-size:14px;font-weight:800;line-height:1.55;text-align:center;
+    pointer-events:none}
+  #gamepadToast b{color:#ffd83d}
+  #gamepadToast span{font-size:12px;color:#cfeaff;font-weight:700}
+  #gamepadToast.hidden{display:none}
+  .pad-focus{outline:4px solid #ffd83d!important;outline-offset:2px;
+    filter:brightness(1.18)}

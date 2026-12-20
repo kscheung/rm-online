@@ -8,9 +8,9 @@ import { barrels } from './arena';
 import { pickups } from './lobby';
 import { frameHUD, hudDisp, updateHUD } from './hud';
 import { glbInfo, isGlbActive } from './glbHunter';
-import { resetInputState, updateKeyboardCamera } from './input';
+import { gamepadInfo, resetInputState, updateGamepad, updateKeyboardCamera } from './input';
 import { FACILITIES, LOBBY_BOUNDS, LOBBY_WALL_BOXES, STATIONS, acceptQuest, bindLobbyUI, cancelAcceptedQuest, departFromTeleporter, lobbyColliders, lobbyFadeables, lobbyGroup, closePanels, openLoadout, openQuestPanel, openShop, renderLoadout, renderShop, tryInteract, updateInteract, teleportFxState, updateLobbyFx, updatePickups } from './lobby';
-import { aimPoint, animateHero, crosshairInfo, crosshairTarget, facingTarget, fireBuster, updateLock, updatePlayer } from './player';
+import { aimPoint, animateHero, autoAimInfo, crosshairInfo, crosshairTarget, facingTarget, fireBuster, switchAutoAimTarget, updateAutoAim, updateLock, updatePlayer } from './player';
 import { updateProjectiles, updateShockwaves } from './projectiles';
 import { camera, renderer, scene, skyGroup, sun } from './scene';
 import { GRAPH_EDGES, GRAPH_NODES, LEVEL, SECTION_DEFS, drawFullMap, drawLevelMap, enemyPointReachable, enemySpawnValidation, fullMapStats, levelInfo, levelSequenceForSeed, mapStats, planLevel, setLevelShowAll, tryUseHealDevice, updateLevel, validatePlan } from './level';
@@ -21,7 +21,7 @@ import { QUESTS } from './quests';
 import { SAVE, awardQuestCredits, buyConsumable, consumeItem, currentPalette, currentWeaponItem, equipInstance, grantItem, setPaletteSkill, setPaletteWeapon, sellConsumable, sellEquipment, setSubpalette, skillUnlocked, switchPalette, unequipSlot } from './save';
 import { ANIM, trySkill, trySwitchPalette, useSubpalette } from './player';
 import { damageEnemy, damagePlayer } from './damage';
-import { $, REDUCED, lerp, rand } from './util';
+import { $, REDUCED, clamp, lerp, rand } from './util';
 import { TUNE, toggleTunePanel } from './tune';
 
 /* ================= CAMERA / WAVE FLOW / LOOP ================= */
@@ -216,10 +216,75 @@ function applyFade(grp,amt,fadeOpacity){
     else{n.material.transparent=base.tr;n.material.depthWrite=base.dw}
   });
 }
+/* 投影去 NDC（唔使 THREE.Vector3，逐幀 283 段牆 × 8 角都平） */
+function projectNdc(x,y,z,out){
+  var v=camera.matrixWorldInverse.elements,p=camera.projectionMatrix.elements;
+  var vx=v[0]*x+v[4]*y+v[8]*z+v[12],vy=v[1]*x+v[5]*y+v[9]*z+v[13],
+      vz=v[2]*x+v[6]*y+v[10]*z+v[14],vw=v[3]*x+v[7]*y+v[11]*z+v[15];
+  var cx=p[0]*vx+p[4]*vy+p[8]*vz+p[12]*vw,cy=p[1]*vx+p[5]*vy+p[9]*vz+p[13]*vw,
+      cw=p[3]*vx+p[7]*vy+p[11]*vz+p[15]*vw;
+  if(cw<=1e-6)return false;
+  out[0]=cx/cw;out[1]=cy/cw;return true;
+}
+/* 牆段投影係咪蓋住角色畫面範圍：牆角位中心視線擦邊而過、
+   取樣點全部miss，但幅牆喺畫面遮住大半個角色（seed 868701
+   截圖：左邊大牆實色、角色得返一條邊）。淨靠視線取樣判定
+   唔到呢種，補 screen-space 重疊判定：牆喺鏡頭同角色之間、
+   投影同角色 rect 重疊夠多就全淡。側牆冇蓋住角色就唔淡，
+   唔會返去 proximity 全透明。 */
+function coversCharacter(e,charRect,camDist){
+  var boxes=e.boxes.slice();
+  for(var ci=0;ci<e.cyls.length;ci++){
+    var c=e.cyls[ci];
+    boxes.push([c.x-c.r,0,c.z-c.r,c.x+c.r,c.h,c.z+c.r]);
+  }
+  var pt=[0,0];
+  for(var bi=0;bi<boxes.length;bi++){
+    var b=boxes[bi];
+    /* 牆要喺鏡頭同角色之間：最近點近過角色先算擋 */
+    var nx=clamp(camera.position.x,b[0],b[3]),
+        ny=clamp(camera.position.y,b[1],b[4]),
+        nz=clamp(camera.position.z,b[2],b[5]);
+    var nearD=Math.hypot(camera.position.x-nx,camera.position.y-ny,
+      camera.position.z-nz);
+    if(nearD>camDist-.5)continue;
+    var mnx=1e9,mxx=-1e9,mny=1e9,mxy=-1e9,ok=true;
+    for(var xi=0;xi<2&&ok;xi++)for(var yi=0;yi<2&&ok;yi++)
+      for(var zi=0;zi<2;zi++){
+        if(!projectNdc(xi?b[3]:b[0],yi?b[4]:b[1],zi?b[5]:b[2],pt)){
+          ok=false;break;
+        }
+        if(pt[0]<mnx)mnx=pt[0];if(pt[0]>mxx)mxx=pt[0];
+        if(pt[1]<mny)mny=pt[1];if(pt[1]>mxy)mxy=pt[1];
+      }
+    if(!ok)continue;
+    var ox=Math.min(mxx,charRect[2])-Math.max(mnx,charRect[0]);
+    var oy=Math.min(mxy,charRect[3])-Math.max(mny,charRect[1]);
+    if(ox<=0||oy<=0)continue;
+    var charArea=(charRect[2]-charRect[0])*(charRect[3]-charRect[1]);
+    if(charArea>0&&(ox*oy)/charArea>.22)return true;
+  }
+  return false;
+}
 export function updateOcclusionFade(dt){
   var ax=P.x,ay=P.y+1.95,az=P.z;
   var dx=camera.position.x-ax,dy=camera.position.y-ay,dz=camera.position.z-az;
   var len=Math.hypot(dx,dy,dz);
+  /* 角色畫面 rect（中心柱 + 兩側 .65 闊）俾 coversCharacter 用 */
+  camera.updateMatrixWorld();
+  var charRect=null;
+  if(len>1e-6){
+    var vh0=Math.hypot(dx,dz)||1,px0=-dz/vh0,pz0=dx/vh0,pt0=[0,0];
+    var cps=[[ax,P.y+.15,az],[ax,P.y+2.3,az],
+      [ax+px0*.65,P.y+1.2,az+pz0*.65],[ax-px0*.65,P.y+1.2,az-pz0*.65]];
+    var cmn=[1e9,1e9],cmx=[-1e9,-1e9],cok=true;
+    for(var cpi=0;cpi<cps.length;cpi++){
+      if(!projectNdc(cps[cpi][0],cps[cpi][1],cps[cpi][2],pt0)){cok=false;break}
+      cmn[0]=Math.min(cmn[0],pt0[0]);cmx[0]=Math.max(cmx[0],pt0[0]);
+      cmn[1]=Math.min(cmn[1],pt0[1]);cmx[1]=Math.max(cmx[1],pt0[1]);
+    }
+    if(cok)charRect=[cmn[0],cmn[1],cmx[0],cmx[1]];
+  }
   var list=fadeEntries(),seen=[],targets=[];
   for(var i=0;i<list.length;i++){
     var e=list[i],grp=e.grp;seen.push(grp);
@@ -243,6 +308,8 @@ export function updateOcclusionFade(dt){
         var hl=Math.hypot(hx,hyy,hz);
         if(hl>1e-6&&fadeSegHit(e,sx,sy,sz,hx/hl,hyy/hl,hz/hl,pad,hl))target=1;
       }
+      /* 視線取樣 miss 但投影蓋住角色（牆角擦邊）都全淡 */
+      if(!target&&charRect&&coversCharacter(e,charRect,len))target=1;
     }
     targets.push(target);
   }
@@ -316,6 +383,10 @@ export function updateCamera(dt){
   var ty=P.y+2.05+sp*dist;
   ty=Math.max(ty,.7); /* 唔好沉入地面；除此之外距離角度只跟玩家 */
   var k=1-Math.pow(.0001,dt); /* smooth follow */
+  /* 自動瞄準鎖定中：鏡頭位置跟隨同角度跟隨同速，唔係角度啱晒
+     位置仲 lag 緊，目標一樣唔落準星 */
+  if(G.mode==="playing"&&G.autoAim&&G.autoAimTarget)
+    k=Math.max(k,1-Math.exp(-dt*Math.max(.5,TUNE.autoAimCamSpeed||20)));
   camera.position.x=lerp(camera.position.x,tx,k);
   camera.position.y=lerp(camera.position.y,ty,k);
   camera.position.z=lerp(camera.position.z,tz,k);
@@ -341,6 +412,7 @@ export function loop(now){
     /* 測試模式慢動作：成個 game 一齊慢（玩家/敵人/投射物/特效/計時），
        鏡頭跟隨同鍵盤轉鏡保持即時反應，方便睇清楚動作 */
     var dt=rawDt*testTimeScale();
+    updateGamepad(rawDt); /* 控制器：所有 mode 都輪詢（選單/暫停都要收到） */
     if(G.hitstop>0){G.hitstop-=dt;dt*=.12}
     if(G.mode!=="paused")G.animTime+=dt;
     G.shake=Math.max(0,G.shake-dt*1.7);
@@ -353,7 +425,7 @@ export function loop(now){
       updateProjectiles(dt);
       updateShockwaves(dt);
       updateLevel(dt);
-      updateLock();
+      updateLock(rawDt); /* 鏡頭跟隨用 rawDt，慢動作唔拖慢瞄準 */
       frameHUD(dt);
     }else if(G.mode==="lobby"){
       if(!G.uiOpen){updateKeyboardCamera(rawDt);updatePlayer(dt)}
@@ -407,7 +479,7 @@ export function initGame(){
 }
 
 /* headless 驗證用 hooks：俾自動測試驅動完整循環，唔影響玩法 */
-window.__RM_TEST__={TUNE:TUNE,toggleTunePanel:toggleTunePanel,G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_CATALOG,
+window.__RM_TEST__={TUNE:TUNE,toggleTunePanel:toggleTunePanel,gamepadInfo:gamepadInfo,updateGamepad:updateGamepad,G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_CATALOG,
   SKILL_CATALOG:SKILL_CATALOG,currentPalette:currentPalette,
   currentWeaponItem:currentWeaponItem,switchPalette:switchPalette,
   trySwitchPalette:trySwitchPalette,trySkill:trySkill,useSubpalette:useSubpalette,
@@ -425,7 +497,7 @@ window.__RM_TEST__={TUNE:TUNE,toggleTunePanel:toggleTunePanel,G:G,P:P,SAVE:SAVE,
   grantItem:grantItem,consumeItem:consumeItem,buyConsumable:buyConsumable,sellConsumable:sellConsumable,sellEquipment:sellEquipment,awardQuestCredits:awardQuestCredits,endGame:endGame,equipInstance:equipInstance,
   unequipSlot:unequipSlot,openLoadout:openLoadout,renderLoadout:renderLoadout,
   scene:scene,hero:hero,camera:camera,updateCamera:updateCamera,ANIM:ANIM,glbInfo:glbInfo,
-  aimPoint:aimPoint,crosshairInfo:crosshairInfo,updateProjectiles:updateProjectiles,crosshairTarget:crosshairTarget,facingTarget:facingTarget,fireBuster:fireBuster,updateLock:updateLock,spawnEnemy:spawnEnemy,
+  aimPoint:aimPoint,crosshairInfo:crosshairInfo,autoAimInfo:autoAimInfo,updateAutoAim:updateAutoAim,switchAutoAimTarget:switchAutoAimTarget,updateProjectiles:updateProjectiles,crosshairTarget:crosshairTarget,facingTarget:facingTarget,fireBuster:fireBuster,updateLock:updateLock,spawnEnemy:spawnEnemy,
   camObstacleDist:camObstacleDist,camWallDist:camWallDist,
   fadeState:fadeState,fadeEntries:fadeEntries,updateOcclusionFade:updateOcclusionFade,
   lobby:{group:lobbyGroup,colliders:lobbyColliders,fadeables:lobbyFadeables,

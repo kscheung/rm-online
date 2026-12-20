@@ -2028,7 +2028,7 @@ export function updateLevel(dt){
       b.material.opacity=.8*(1-t)*(1-amt*.7);b.visible=t<1;
     });
   });
-  /* 回復裝置提示：行近出 [E]，滿血提示唔消耗，用後變暗 */
+  /* 回復裝置提示：行近出 [E/✕]，滿血提示唔消耗，用後變暗 */
   var healSec=LEVEL.sections.filter(function(s){return s.heal})[0];
   var healNear=healSec&&Math.hypot(P.x-healSec.heal.x,P.z-healSec.heal.z)<=4.6;
   healPromptActive=!!healNear;
@@ -2038,10 +2038,10 @@ export function updateLevel(dt){
       ip.innerHTML="✚ 回復裝置 ・ 已用完";
       ti.textContent="已用完";
     }else if(P.hp>=P.maxHp){
-      ip.innerHTML="<b>[E]</b> 回復裝置 ・ HP 全滿（唔消耗）";
+      ip.innerHTML="<b>[E/✕]</b> 回復裝置 ・ HP 全滿（唔消耗）";
       ti.textContent="回復";
     }else{
-      ip.innerHTML="<b>[E]</b> 使用回復裝置 ・ 回滿 HP（只限一次）";
+      ip.innerHTML="<b>[E/✕]</b> 使用回復裝置 ・ 回滿 HP（只限一次）";
       ti.textContent="回復";
     }
     ip.classList.remove("hidden");ti.classList.remove("hidden");
