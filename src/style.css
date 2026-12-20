@@ -126,12 +126,24 @@
   @media (max-width:900px){#camHint{bottom:calc(84px + env(safe-area-inset-bottom,0px) + var(--bottom-padding,0px));font-size:11.5px}}
 
   /* crosshair + charge / JA rings */
-  #cross{position:absolute;left:50%;top:50%;width:92px;height:92px;transform:translate(-50%,-50%)}
+  /* 高位準星：水平置中、垂直 top 35%（直屏 37.5%），同
+     player.ts crosshairNdcY 對應（top%=(1-NDC_Y)/2）。鏡頭後上
+     斜望落，準星移高預設射擊先水平，唔瞄地下。任務中先顯示
+     （大廳/選單/暫停/全地圖一律隱藏）。轉鏡頭即瞄準；
+     hot = 準星打中/吸附緊敵人，變黃提示。 */
+  #cross{display:none;position:absolute;left:50%;top:35%;width:92px;height:92px;transform:translate(-50%,-50%);pointer-events:none}
+  @media (max-aspect-ratio:1/1){#cross{top:37.5%}}
+  body.playing:not(.lobby) #cross{display:block}
+  #cross.hot svg g{stroke:#ffd83d}
+  #cross.hot .dot{background:#ffd83d}
   #cross svg{width:100%;height:100%;overflow:visible}
   #cross .dot{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;background:#fff;border:1px solid #000;border-radius:50%}
-  #jaText{position:absolute;left:50%;top:calc(50% + 52px);transform:translateX(-50%) skewX(-10deg);font-weight:900;font-style:italic;font-size:15px;color:#ffd83d;text-shadow:2px 2px 0 #000;opacity:0;letter-spacing:.05em}
+  #jaText{position:absolute;left:50%;top:calc(35% + 52px);transform:translateX(-50%) skewX(-10deg);font-weight:900;font-style:italic;font-size:15px;color:#ffd83d;text-shadow:2px 2px 0 #000;opacity:0;letter-spacing:.05em}
+  @media (max-aspect-ratio:1/1){#jaText{top:calc(37.5% + 52px)}}
 
   #lockmark{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:none}
+  /* 鎖定菱形同準星同一顯示條件：暫停/全地圖/結算/大廳唔漏出嚟 */
+  body:not(.playing) #lockmark,body.lobby #lockmark{display:none!important}
   #lockmark .diamond{position:absolute;inset:9px;border:3px solid #ffd83d;transform:rotate(45deg);box-shadow:0 0 0 2px #000 inset,0 0 12px rgba(255,216,61,.8);animation:lockspin 1.6s linear infinite}
   @keyframes lockspin{to{transform:rotate(405deg)}}
   #lockhp{position:absolute;left:50%;top:-14px;transform:translateX(-50%);width:52px;height:7px;background:#101528;border:2px solid #000}

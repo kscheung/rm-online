@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { buildBuster, buildSaberHilt } from './characters';
-import { OUTLINE_MAT, box, cone, cyl, gradientMap, sph, toon } from './scene';
+import { OUTLINE_MAT, box, cone, cyl, glowMat, gradientMap, sph, toon } from './scene';
 
 /* 程序 Hunter 實測高約 3.57（含頭冠，盔頂約 3.34）；GLB（Y Bot
    約 1.8m）縮放到呢個高度，先至同鏡頭/斬弧/炮口高度對得返，
@@ -20,6 +20,14 @@ import { OUTLINE_MAT, box, cone, cyl, gradientMap, sph, toon } from './scene';
 export var GLB_TARGET_HEIGHT = 3.25;
 var GLB_URL = 'models/hunter.glb';
 var GLB_B64_URL = 'models/hunter.glb.b64'; /* GitHub snapshot 只入 UTF-8，正式版用 base64 文字版 */
+/* Astra 手炮 AzureBuster.glb（90KB）：同 hunter 一樣二進制唔入
+   snapshot，commit 時帶 azure-buster.glb.b64 文字版上線；
+   單檔預覽由 make-preview 注入 __RM_BUSTER_GLB_B64__。
+   載唔到就 fallback 程序手炮，唔阻遊戲。 */
+var BUSTER_URL = 'models/azure-buster.glb';
+var BUSTER_B64_URL = 'models/azure-buster.glb.b64';
+var busterBuilt = null;   /* 載入成功嘅 AzureBuster（buildBuster 同形 refs） */
+var busterSource = null;  /* injected | fetch | fallback */
 var LOOP_CLIPS = { idle: 1, run: 1, fall: 1 };
 /* one-shot clip 播完嘅目標秒數：clip 本身長過 gameplay 窗口
    （揮劍判定 .34s、Dash .24s…）就加速播，唔拖慢手感；
@@ -80,6 +88,8 @@ var idleFootTargets = null; /* idle 平均站姿腳踝位（wrap 本地座標）
 var idlePinW = 1;         /* idle 釘腳權重 0..1，進出 idle 平滑 blend */
 var idleT = 1;            /* 連續 idle 咗幾耐（入 idle 等 crossfade 完先釘） */
 var recoilT = 0, recoilStr = 0;
+var lastAimDir = null;   /* applyAimPose 最近瞄準方向（手炮對齊用） */
+var rightModelParts = []; /* AzureHero 右 Gauntlet/Glove（+描邊）：手炮時隱藏 */
 
 export function isGlbActive() { return state.status === 'ready'; }
 export function glbInfo() {
@@ -92,6 +102,7 @@ export function glbInfo() {
     actionTime: currentAction ? +currentAction.time.toFixed(3) : null,
     actionWeight: currentAction ? +currentAction.getEffectiveWeight().toFixed(3) : null,
     actionTimeScale: currentAction ? +currentAction.timeScale.toFixed(3) : null,
+    busterSource: busterSource,
     jumpTime: actions.jump ? +actions.jump.time.toFixed(3) : null,
     jumpWeight: actions.jump ? +actions.jump.getEffectiveWeight().toFixed(3) : null,
     fallWeight: actions.fall ? +actions.fall.getEffectiveWeight().toFixed(3) : null
@@ -99,6 +110,47 @@ export function glbInfo() {
   if (wrap && weaponRefs) {
     wrap.updateMatrixWorld(true);
     info.weapon = weaponMeasure(weaponRefs.buster, 'mixamorigRightHand', 'mixamorigRightForeArm');
+    /* 手炮取代前臂量度：炮軸中心距前臂軸（肘->腕線）+ 尾/炮口
+       沿前臂軸位置（0=肘、1=腕，尾應 ~0、炮口 >1） */
+    if (aimBones && aimBones.rFore && aimBones.rHand) {
+      var eP = new THREE.Vector3(), wP = new THREE.Vector3();
+      aimBones.rFore.getWorldPosition(eP); aimBones.rHand.getWorldPosition(wP);
+      var fa = wP.clone().sub(eP), fl = fa.length(); fa.normalize();
+      var axisPt = function (z) {
+        return weaponRefs.buster.localToWorld(new THREE.Vector3(0, .05, z));
+      };
+      var proj = function (pt) {
+        var rel = pt.clone().sub(eP);
+        return {
+          along: +(rel.dot(fa) / fl).toFixed(3),
+          dist: +rel.addScaledVector(fa, -rel.dot(fa)).length().toFixed(4)
+        };
+      };
+      info.busterForearm = {
+        forearmLen: +fl.toFixed(3),
+        center: proj(axisPt(.075)), tail: proj(axisPt(-.48)),
+        muzzle: proj(axisPt(.63)),
+        gauntletVisible: rightModelParts.length
+          ? rightModelParts.some(function (o) { return o.visible; }) : null
+      };
+    }
+    /* AzureBuster 量度：世界尺寸、炮口世界位、武器色環顏色 */
+    /* 炮身本體尺寸：唔計蓄力光球/武器色環（visible 時會撐大 bbox） */
+    var bbB = new THREE.Box3();
+    weaponRefs.buster.traverse(function (o) {
+      if (o.isMesh && o !== weaponRefs.chargeOrb &&
+          o !== weaponRefs.chargeHalo && o !== weaponRefs.busterRing)
+        bbB.expandByObject(o);
+    });
+    var szB = bbB.getSize(new THREE.Vector3());
+    info.busterSize = [+szB.x.toFixed(3), +szB.y.toFixed(3), +szB.z.toFixed(3)];
+    if (weaponRefs.muzzle) {
+      var mp = new THREE.Vector3();
+      weaponRefs.muzzle.getWorldPosition(mp);
+      info.muzzleWorld = [+mp.x.toFixed(3), +mp.y.toFixed(3), +mp.z.toFixed(3)];
+    }
+    if (weaponRefs.busterRing && weaponRefs.busterRing.material)
+      info.busterRingColor = '#' + weaponRefs.busterRing.material.color.getHexString();
     info.saber = weaponMeasure(weaponRefs.hilt, 'mixamorigRightHand', 'mixamorigRightForeArm');
     var bb = new THREE.Box3().setFromObject(wrap);
     info.bboxMinY = +bb.min.y.toFixed(3);
@@ -326,12 +378,61 @@ function attachWeapon(hand, fore, built, name, forwardOffset, sizeScale) {
   hand.add(grp);
   return grp;
 }
+/* AzureBuster 歸一化去程序手炮本地座標（buildBuster 約定：
+   +Z 炮口、炮軸 y=.05、長約 1.11、z 約 -.48..+.63），之後
+   attachWeapon .68 縮放同壓炮 IK 目標全部照舊唔使改。
+   原檔量度：原點手腕位、炮口 +Y、長 .4165m、直徑 .218m、
+   Muzzle 空節點喺 y=.1975。rotation.x=+π/2 將 +Y 轉 +Z；
+   按長度縮放（直徑跟住約 .58，比程序炮 .78 幼身少少，
+   唔好按直徑放大到炮長過頭）。cel shading 保留 vertex
+   colors（toonify 非 skinned mesh 唔染色）；紅芯深環固定，
+   另外加一圈幼 torus 做 busterRing 跟 palette 武器色；
+   蓄力光點放 Muzzle 節點變換後嘅位置。 */
+function buildAzureBuster(scene) {
+  toonify(scene);
+  scene.updateMatrixWorld(true);
+  var bb = new THREE.Box3().setFromObject(scene);
+  var size = bb.getSize(new THREE.Vector3());
+  var center = bb.getCenter(new THREE.Vector3());
+  if (!(size.y > .05)) throw new Error('AzureBuster length invalid');
+  var s = 1.11 / size.y;
+  var inner = new THREE.Group();
+  inner.name = 'azureBusterInner';
+  inner.rotation.x = Math.PI / 2; /* +Y（炮口）-> +Z */
+  inner.scale.setScalar(s);
+  /* 變換後：z = y*s + zOff，y = -z*s + .05；中心對齊程序炮 */
+  inner.position.set(-center.x * s, .05 + center.z * s, .075 - center.y * s);
+  inner.add(scene);
+  var grp = new THREE.Group();
+  grp.add(inner);
+  var refs = {};
+  refs.busterBody = scene.getObjectByName('Buster_Shell') || null;
+  /* 武器色幼環：紅芯（半徑約 .10）同深色炮口環（外徑約 .18）
+     之間一圈，唯一跟 palette 換色嘅位，同程序炮同一約定 */
+  var ring = new THREE.Mesh(
+    new THREE.TorusGeometry(.135, .009, 10, 40), toon(0x19c8ff));
+  ring.position.set(0, .05, .605);
+  ring.castShadow = true;
+  grp.add(ring);
+  refs.busterRing = ring;
+  /* 炮口：Muzzle 空節點變換後位置（冇節點就用 bbox 前端） */
+  var muzzleNode = scene.getObjectByName('Muzzle');
+  var mz = muzzleNode ? muzzleNode.position.y : bb.max.y;
+  refs.muzzle = new THREE.Object3D();
+  refs.muzzle.position.set(0, .05, mz * s + inner.position.z);
+  grp.add(refs.muzzle);
+  var orb = new THREE.Mesh(sph(.2, 14, 10), glowMat(0x9be9ff, .95));
+  orb.visible = false; refs.muzzle.add(orb); refs.chargeOrb = orb;
+  var orb2 = new THREE.Mesh(sph(.32, 14, 10), glowMat(0x1e9bff, .4));
+  orb2.visible = false; refs.muzzle.add(orb2); refs.chargeHalo = orb2;
+  return { grp: grp, refs: refs };
+}
 function attachWeapons(root) {
   var hand = findBone(root, 'mixamorigRightHand');
   var fore = findBone(root, 'mixamorigRightForeArm');
   if (!hand || !fore) return null;
   root.updateMatrixWorld(true);
-  var buster = buildBuster();
+  var buster = busterBuilt || buildBuster();
   /* 手炮按程序版尺寸砌（炮身直徑 .78），喺 3.25 高素體身上偏大，
      縮到 .68（直徑約 .48）；沿前臂推前 .05，袖口包住手腕後段，
      免手指尖伸入炮筒俾人喺炮口望到；炮口方向/蓄力姿勢唔變，
@@ -350,11 +451,75 @@ function attachWeapons(root) {
     chargeOrb: buster.refs.chargeOrb, chargeHalo: buster.refs.chargeHalo
   };
 }
-/* palette 武器種類決定顯示邊件（兩件同掛右手，唔可以同時出） */
+/* ---------- 手炮取代前臂對位 ----------
+   手炮掛手腕骨會跟手腕扭轉：idle 手腕彎，炮就垂喺前臂旁邊，
+   前臂筒同手套露晒（用戶截圖）。手炮應該完全取代/遮蓋前臂：
+   每幀（mixer+瞄準修正之後）將炮軸對齊肘->腕前臂軸，尾部
+   包到肘附近、炮口喺手腕外，炮身包住成段前臂。瞄準時炮軸
+   由前臂軸 blend 去瞄準方向（壓炮時前臂斜低，炮口照對準星），
+   錨點仍然係肘，左手壓炮頂目標用炮本地座標唔使改。
+   炮本地約定：軸 y=.05、尾 z=-.48、炮口 z=+.63（buildBuster/
+   buildAzureBuster 共通）。 */
+function alignBusterToForearm(fore, hand, grp, charFwd, aimDir, aimWgt) {
+  if (!fore || !hand || !grp || !grp.parent) return;
+  fore.updateWorldMatrix(true, true);
+  var E = new THREE.Vector3(), W = new THREE.Vector3();
+  fore.getWorldPosition(E); hand.getWorldPosition(W);
+  var axis = W.clone().sub(E);
+  if (axis.lengthSq() < 1e-8) return;
+  axis.normalize();
+  var dir = axis.clone();
+  var w = THREE.MathUtils.clamp(aimWgt || 0, 0, 1);
+  if (aimDir && w > 0) dir.lerp(aimDir, w).normalize();
+  /* 炮頂參考：唔瞄準時跟角色前方（手臂垂低炮頂向外），
+     瞄準時跟世界 up；軸接近參考方向就換另一個避退化 */
+  var ref = (charFwd ? charFwd.clone() : new THREE.Vector3(0, 0, 1))
+    .lerp(new THREE.Vector3(0, 1, 0), w);
+  var yAxis = ref.addScaledVector(dir, -ref.dot(dir));
+  if (yAxis.lengthSq() < .01) {
+    yAxis = new THREE.Vector3(0, 0, 1).addScaledVector(dir, -dir.z);
+    if (yAxis.lengthSq() < .01)
+      yAxis = new THREE.Vector3(1, 0, 0).addScaledVector(dir, -dir.x);
+  }
+  yAxis.normalize();
+  var xAxis = new THREE.Vector3().crossVectors(yAxis, dir).normalize();
+  yAxis = new THREE.Vector3().crossVectors(dir, xAxis).normalize();
+  var desiredQ = new THREE.Quaternion()
+    .setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, dir));
+  var scaleW = new THREE.Vector3(); grp.getWorldScale(scaleW);
+  var sc = scaleW.x || 1;
+  /* 尾部軸點錨喺肘後少少，成段前臂入炮身，炮口過手腕 */
+  var tailWorld = E.clone().addScaledVector(dir, -.02);
+  var originWorld = tailWorld.sub(
+    new THREE.Vector3(0, .05, -.48).multiplyScalar(sc).applyQuaternion(desiredQ));
+  grp.parent.updateWorldMatrix(true, false);
+  var parentQ = new THREE.Quaternion();
+  grp.parent.getWorldQuaternion(parentQ);
+  grp.quaternion.copy(parentQ.invert().multiply(desiredQ));
+  grp.position.copy(grp.parent.worldToLocal(originWorld));
+  grp.updateWorldMatrix(false, true);
+}
+function collectRightModelParts(root) {
+  var parts = [];
+  root.traverse(function (o) {
+    if (/^(Gauntlet|Glove)_R(__outline)?$/.test(o.name || '')) parts.push(o);
+  });
+  return parts;
+}
+/* palette 武器種類決定顯示邊件（兩件同掛右手，唔可以同時出）。
+   手炮時右前臂筒/手套俾炮身取代，隱藏免露邊；光劍時顯示返。
+   前臂裝備 overlay 只喺手炮時收起，光劍時由 applyHunterGear
+   按裝備狀態決定（refreshHeroGear 先 apply 後叫呢度）。 */
 export function setGlbWeaponVisibility(weaponType) {
   if (!weaponRefs) return;
-  weaponRefs.buster.visible = weaponType !== 'saber';
-  weaponRefs.hilt.visible = weaponType === 'saber';
+  var saber = weaponType === 'saber';
+  weaponRefs.buster.visible = !saber;
+  weaponRefs.hilt.visible = saber;
+  rightModelParts.forEach(function (o) { o.visible = saber; });
+  if (!saber && wrap) {
+    var fore = wrap.getObjectByName('glbGearForeR');
+    if (fore) fore.visible = false;
+  }
 }
 
 /* ---------- 裝甲 overlay 掛骨 ----------
@@ -628,8 +793,8 @@ function applyIdleFootPin(wrapRoot, legs, targets, w) {
 }
 
 /* ---------- 載入 ---------- */
-function injectedData() {
-  var b64 = window.__RM_HUNTER_GLB_B64__;
+function injectedData(globalName) {
+  var b64 = window[globalName || '__RM_HUNTER_GLB_B64__'];
   if (!b64 || typeof b64 !== 'string' || b64.length < 100) return null;
   return decodeB64(b64);
 }
@@ -639,9 +804,9 @@ function decodeB64(b64) {
   for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes.buffer;
 }
-async function fetchData() {
+async function fetchData(url, b64Url) {
   try {
-    var res = await fetch(GLB_URL);
+    var res = await fetch(url || GLB_URL);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     var buf = await res.arrayBuffer();
     /* 有啲 host 404 會回 index.html（200）：驗 magic，唔係 GLB 就當冇 */
@@ -651,9 +816,26 @@ async function fetchData() {
     return buf;
   } catch (e) {
     /* 正式版 repo 入 base64 文字版（snapshot 唔入二進制） */
-    var res2 = await fetch(GLB_B64_URL);
+    var res2 = await fetch(b64Url || GLB_B64_URL);
     if (!res2.ok) throw e;
     return decodeB64(await res2.text());
+  }
+}
+/* AzureBuster 獨立載入：成功先至換，失敗靜默 fallback 程序炮 */
+async function loadAzureBuster() {
+  try {
+    var data = null;
+    try { data = injectedData('__RM_BUSTER_GLB_B64__'); } catch (e) { data = null; }
+    if (data) busterSource = 'injected';
+    else { data = await fetchData(BUSTER_URL, BUSTER_B64_URL); busterSource = 'fetch'; }
+    var gltf = await new GLTFLoader().parseAsync(data, '');
+    busterBuilt = buildAzureBuster(gltf.scene);
+    if (window.console) console.info('[glb] AzureBuster loaded (' + busterSource + ')');
+  } catch (err) {
+    busterBuilt = null;
+    busterSource = 'fallback';
+    if (window.console) console.info('[glb] no AzureBuster (' +
+      String(err && err.message || err) + '), using procedural buster');
   }
 }
 export function initGlbHunter(hero, onReady) {
@@ -666,7 +848,11 @@ export function initGlbHunter(hero, onReady) {
       if (data) state.source = 'injected';
     } catch (e) { data = null; }
     if (!data) { data = await fetchData(); state.source = 'fetch'; }
+    /* 手炮並行載入（90KB，唔拖慢）；setupModel 掛武器之前要定咗
+       用 AzureBuster 定程序炮，唔好掛完先換 refs 散晒 */
+    var busterPromise = loadAzureBuster();
     var gltf = await new GLTFLoader().parseAsync(data, '');
+    await busterPromise;
     setupModel(hero, gltf);
     state.status = 'ready';
     if (onReady) onReady();
@@ -730,6 +916,11 @@ function setupModel(hero, gltf) {
     lArm: findBone(wrap, 'mixamorigLeftArm'), lFore: findBone(wrap, 'mixamorigLeftForeArm'),
     lHand: findBone(wrap, 'mixamorigLeftHand')
   };
+  rightModelParts = collectRightModelParts(wrap);
+  /* rest pose 先對齊一次（之後每幀 updateGlbHero 再對） */
+  wrap.updateMatrixWorld(true);
+  alignBusterToForearm(aimBones.rFore, aimBones.rHand, weaponRefs.buster,
+    new THREE.Vector3(0, 0, 1), null, 0);
   /* rest pose 量度掛骨角度（武器 +Z 對前臂，應該 ~0°） */
   wrap.updateMatrixWorld(true);
   var attachMeasure = weaponMeasure(weaponRefs.buster, 'mixamorigRightHand', 'mixamorigRightForeArm');
@@ -882,10 +1073,15 @@ function applyAimPose(dt, info, aiming) {
   if (fwd.lengthSq() < 1e-6) return;
   fwd.normalize();
   var up = new THREE.Vector3(0, 1, 0);
+  /* 高位準星：炮口跟準星左右/高低微調。aimYawOff/aimPitch
+     由 player 用炮口→準星瞄準點計好傳入，fwd 轉去瞄準方向，
+     之後胸/頭/左手壓炮全部跟呢個方向，姿勢唔散。 */
+  var aimYawOff = THREE.MathUtils.clamp(info.aimYawOff || 0, -.6, .6);
+  if (aimYawOff) fwd.applyAxisAngle(up, aimYawOff).normalize();
   var right = new THREE.Vector3().crossVectors(fwd, up).normalize();
   var left = right.clone().negate();
   /* 後座：發射後炮口輕微上跳再回復；二段蓄力輕微震顫 */
-  var pitch = 0;
+  var pitch = THREE.MathUtils.clamp(info.aimPitch || 0, -.65, .75);
   /* 雙手壓住：後座同二段蓄力震顫都克制啲，穩定感嚟自呢度 */
   if (recoilT > 0) pitch += Math.sin(Math.min(1, recoilT / .2) * Math.PI) * .09 * recoilStr *
     (1 - .45 * supportW);
@@ -893,6 +1089,7 @@ function applyAimPose(dt, info, aiming) {
   if (info.charging && info.chargeLv >= 2)
     aimDir.y += Math.sin(performance.now() * .045) * .012 * (1 - .7 * supportW);
   aimDir.normalize();
+  lastAimDir = aimDir.clone();
   /* 胸側身：由肩線量目前胸 facing，轉到目標偏移（右肩後） */
   if (aimBones.chest && aimBones.lArm && aimBones.rArm) {
     var lp = new THREE.Vector3(), rp = new THREE.Vector3();
@@ -972,6 +1169,10 @@ function applyAimPose(dt, info, aiming) {
         new THREE.Quaternion().setFromAxisAngle(up, fix * .55), w);
     }
   }
+  /* 手炮先對齊前臂/瞄準軸，左手壓炮目標先量得準 */
+  if (weaponRefs.buster)
+    alignBusterToForearm(aimBones.rFore, aimBones.rHand, weaponRefs.buster,
+      fwd, aimDir, w);
   /* 左臂：移動/空中向後下方平衡（舊姿勢）；原地壓炮改兩骨 IK，
      左手放喺炮身上面，掌心向下壓住炮頂，手指順炮身向前。
      目標點用炮身本地座標換算（本地 x+ = 角色左側、炮軸 y=.05）：
@@ -1098,6 +1299,15 @@ export function updateGlbHero(dt, info) {
   var aiming = !info.dead && info.dashT <= 0 && info.saberT <= 0 &&
     info.hurtT <= 0 && (info.charging || info.attackAnimT > 0);
   applyAimPose(dt, info, aiming);
+  /* 手炮每幀對齊前臂軸（idle/run/jump 唔瞄準都包住前臂；
+     瞄準 blend 去瞄準方向，炮口對準星） */
+  if (aimBones && weaponRefs && weaponRefs.buster) {
+    var wq3 = new THREE.Quaternion(); wrap.getWorldQuaternion(wq3);
+    var cf = new THREE.Vector3(0, 0, 1).applyQuaternion(wq3);
+    cf.y = 0; if (cf.lengthSq() > 1e-6) cf.normalize();
+    alignBusterToForearm(aimBones.rFore, aimBones.rHand, weaponRefs.buster,
+      cf, lastAimDir, aimW);
+  }
   return true;
 }
 
@@ -1158,6 +1368,23 @@ export function buildGlbPreview() {
       if (idleAction) { idleAction.time = .4; previewMixer.update(0); }
       /* 同戰鬥 idle 一樣釘腳，預覽站姿同遊戲入面一致 */
       applyIdleFootPin(grp, previewLegs, idleFootTargets, 1);
+      grp.updateMatrixWorld(true);
+      /* 手炮對齊前臂取代前臂筒/手套，同戰鬥模型一致 */
+      var saberPv = refs.hilt && refs.hilt.visible;
+      collectRightModelParts(grp).forEach(function (o) {
+        o.visible = !!saberPv;
+      });
+      if (!saberPv) {
+        var forePv = grp.getObjectByName('glbGearForeR');
+        if (forePv) forePv.visible = false;
+      }
+      if (refs.buster) {
+        var gq = new THREE.Quaternion(); grp.getWorldQuaternion(gq);
+        var gf = new THREE.Vector3(0, 0, 1).applyQuaternion(gq);
+        gf.y = 0; if (gf.lengthSq() > 1e-6) gf.normalize();
+        alignBusterToForearm(findBone(grp, 'mixamorigRightForeArm'),
+          findBone(grp, 'mixamorigRightHand'), refs.buster, gf, null, 0);
+      }
       grp.updateMatrixWorld(true);
     }
   };

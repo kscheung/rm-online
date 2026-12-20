@@ -45,21 +45,28 @@ html = html.replace(/<link[^>]+rel="stylesheet"[^>]*>/g, (tag) => {
   return '<style>\n' + css + '\n</style>';
 });
 
-/* GLB 注入（有先注入）：classic script，必須喺 module script 之前 */
-const glbCandidates = [
-  path.join(root, 'public', 'models', 'hunter.glb'),
-  path.join(distDir, 'models', 'hunter.glb'),
-];
-const glbPath = glbCandidates.find((p) => fs.existsSync(p));
-let glbNote = '冇 hunter.glb，預覽用程序 Hunter（fallback）';
-let inject = '';
-if (glbPath) {
-  const b64 = fs.readFileSync(glbPath).toString('base64');
-  inject = '<script>window.__RM_HUNTER_GLB_B64__="' + b64 + '";</script>\n';
-  glbNote = '已注入 ' + path.relative(root, glbPath) +
-    '（' + (fs.statSync(glbPath).size / 1048576).toFixed(2) + ' MB → base64 ' +
-    (b64.length / 1048576).toFixed(2) + ' MB）';
+/* GLB 注入（有先注入）：classic script，必須喺 module script 之前。
+   hunter 同 AzureBuster 手炮都注入；正式版靠 .glb.b64 文字版
+   （snapshot 唔入二進制），注入版只俾單檔預覽。 */
+function injectGlb(file, globalName) {
+  const candidates = [
+    path.join(root, 'public', 'models', file),
+    path.join(distDir, 'models', file),
+  ];
+  const p = candidates.find((c) => fs.existsSync(c));
+  if (!p) return { inject: '', note: '冇 ' + file + '（fallback）' };
+  const b64 = fs.readFileSync(p).toString('base64');
+  return {
+    inject: '<script>window.' + globalName + '="' + b64 + '";</script>\n',
+    note: '已注入 ' + path.relative(root, p) +
+      '（' + (fs.statSync(p).size / 1048576).toFixed(2) + ' MB → base64 ' +
+      (b64.length / 1048576).toFixed(2) + ' MB）',
+  };
 }
+const hunterInj = injectGlb('hunter.glb', '__RM_HUNTER_GLB_B64__');
+const busterInj = injectGlb('azure-buster.glb', '__RM_BUSTER_GLB_B64__');
+let inject = hunterInj.inject + busterInj.inject;
+let glbNote = hunterInj.note + '；' + busterInj.note;
 
 /* inline JS：<script type="module" ... src="./assets/x.js"></script> */
 let inlinedJs = 0;

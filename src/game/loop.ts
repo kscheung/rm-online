@@ -10,7 +10,7 @@ import { frameHUD, hudDisp, updateHUD } from './hud';
 import { glbInfo, isGlbActive } from './glbHunter';
 import { resetInputState, updateKeyboardCamera } from './input';
 import { FACILITIES, LOBBY_BOUNDS, LOBBY_WALL_BOXES, STATIONS, acceptQuest, bindLobbyUI, cancelAcceptedQuest, departFromTeleporter, lobbyColliders, lobbyFadeables, lobbyGroup, closePanels, openLoadout, openQuestPanel, openShop, renderLoadout, renderShop, tryInteract, updateInteract, teleportFxState, updateLobbyFx, updatePickups } from './lobby';
-import { animateHero, updateLock, updatePlayer } from './player';
+import { aimPoint, animateHero, crosshairInfo, crosshairTarget, facingTarget, fireBuster, updateLock, updatePlayer } from './player';
 import { updateProjectiles, updateShockwaves } from './projectiles';
 import { camera, renderer, scene, skyGroup, sun } from './scene';
 import { GRAPH_EDGES, GRAPH_NODES, LEVEL, SECTION_DEFS, drawFullMap, drawLevelMap, enemyPointReachable, enemySpawnValidation, fullMapStats, levelInfo, levelSequenceForSeed, mapStats, planLevel, setLevelShowAll, tryUseHealDevice, updateLevel, validatePlan } from './level';
@@ -302,22 +302,33 @@ export function updateCamera(dt){
     updateOcclusionFade(dt);
     return;
   }
+  /* 肩位鏡頭（高位準星）：鏡頭同注視點一齊向角色右側偏移，
+     準星 ray 同鏡頭 yaw 平行（準星方向 = 角色射擊面向），
+     角色偏左下，準星唔俾身體/手炮遮住。偏移唔誇張：
+     橫 1.55（直屏 1.15）、注視高度 2.05。
+     WASD 相對鏡頭 yaw 不變，W 即係向準星方向行。 */
   var dist=camera.aspect<1?13.2:9.6,cp=Math.cos(G.camPitch),sp=Math.sin(G.camPitch);
-  var tx=P.x+Math.sin(G.camYaw)*dist*cp;
-  var tz=P.z+Math.cos(G.camYaw)*dist*cp;
-  var ty=P.y+2.1+sp*dist;
+  var shoulder=camera.aspect<1?1.15:1.55;
+  var rightX=Math.cos(G.camYaw),rightZ=-Math.sin(G.camYaw);
+  var tx=P.x+Math.sin(G.camYaw)*dist*cp+rightX*shoulder;
+  var tz=P.z+Math.cos(G.camYaw)*dist*cp+rightZ*shoulder;
+  var ty=P.y+2.05+sp*dist;
   ty=Math.max(ty,.7); /* 唔好沉入地面；除此之外距離角度只跟玩家 */
   var k=1-Math.pow(.0001,dt); /* smooth follow */
   camera.position.x=lerp(camera.position.x,tx,k);
   camera.position.y=lerp(camera.position.y,ty,k);
   camera.position.z=lerp(camera.position.z,tz,k);
-  var lookX=P.x-Math.sin(G.camYaw)*2.2+Math.cos(G.camYaw)*1.7;
-  var lookZ=P.z-Math.cos(G.camYaw)*2.2-Math.sin(G.camYaw)*1.7;
+  var lookX=P.x+rightX*shoulder;
+  var lookZ=P.z+rightZ*shoulder;
+  /* 向上瞄（camPitch 負）嗰陣鏡頭俾地面夾住落唔到去，
+     注視點順勢抬高，準星 ray 先真係向上指到飛天敵人；
+     向下瞄注視點唔郁，ray pitch 跟 camPitch。 */
+  var lookY=P.y+2.05+Math.max(0,-sp)*4.2;
   if(G.shake>0&&!REDUCED){
     lookX+=rand(-1,1)*G.shake*.5;lookZ+=rand(-1,1)*G.shake*.5;
     camera.position.y+=rand(-1,1)*G.shake*.3;
   }
-  camera.lookAt(lookX,P.y+1.95,lookZ);
+  camera.lookAt(lookX,lookY,lookZ);
   /* 牆/物件擋視線就淡出，鏡頭位置唔為佢哋郁 */
   updateOcclusionFade(dt);
 }
@@ -413,6 +424,7 @@ window.__RM_TEST__={G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_
   grantItem:grantItem,consumeItem:consumeItem,buyConsumable:buyConsumable,sellConsumable:sellConsumable,sellEquipment:sellEquipment,awardQuestCredits:awardQuestCredits,endGame:endGame,equipInstance:equipInstance,
   unequipSlot:unequipSlot,openLoadout:openLoadout,renderLoadout:renderLoadout,
   scene:scene,hero:hero,camera:camera,updateCamera:updateCamera,ANIM:ANIM,glbInfo:glbInfo,
+  aimPoint:aimPoint,crosshairInfo:crosshairInfo,updateProjectiles:updateProjectiles,crosshairTarget:crosshairTarget,facingTarget:facingTarget,fireBuster:fireBuster,updateLock:updateLock,spawnEnemy:spawnEnemy,
   camObstacleDist:camObstacleDist,camWallDist:camWallDist,
   fadeState:fadeState,fadeEntries:fadeEntries,updateOcclusionFade:updateOcclusionFade,
   lobby:{group:lobbyGroup,colliders:lobbyColliders,fadeables:lobbyFadeables,

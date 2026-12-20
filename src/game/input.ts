@@ -98,11 +98,11 @@ addEventListener("wheel",function(e){
 addEventListener("mousemove",function(e){
   if(G.mode!=="playing"&&G.mode!=="lobby")return;
   if(document.pointerLockElement){
-    G.camYaw-=e.movementX*.0026;G.camPitch=clamp(G.camPitch+e.movementY*.0022,-.25,1.05);
+    G.camYaw-=e.movementX*.0026;G.camPitch=clamp(G.camPitch+e.movementY*.0022,-.45,.98);
   }else if(mouseDragging){
     if(e.buttons===0){mouseDragging=false;return}
     G.camYaw-=(e.clientX-lastPX)*.0055;
-    G.camPitch=clamp(G.camPitch+(e.clientY-lastPY)*.0047,-.25,1.05);
+    G.camPitch=clamp(G.camPitch+(e.clientY-lastPY)*.0047,-.45,.98);
     lastPX=e.clientX;lastPY=e.clientY;
   }
 });
@@ -117,7 +117,7 @@ renderer.domElement.addEventListener("pointerdown",function(e){
 addEventListener("pointermove",function(e){
   if(camDragId===null||e.pointerId!==camDragId||(G.mode!=="playing"&&G.mode!=="lobby"))return;
   G.camYaw-=(e.clientX-camDragX)*.0065;
-  G.camPitch=clamp(G.camPitch+(e.clientY-camDragY)*.0055,-.25,1.05);
+  G.camPitch=clamp(G.camPitch+(e.clientY-camDragY)*.0055,-.45,.98);
   camDragX=e.clientX;camDragY=e.clientY;
 });
 export function endCamDrag(e){if(e.pointerId===camDragId)camDragId=null}
@@ -132,7 +132,7 @@ export function updateKeyboardCamera(dt){
   if(keys.ArrowUp)pitchIn-=1;
   if(keys.ArrowDown)pitchIn+=1;
   if(yawIn)G.camYaw+=yawIn*2.5*dt;
-  if(pitchIn)G.camPitch=clamp(G.camPitch+pitchIn*1.7*dt,-.25,1.05);
+  if(pitchIn)G.camPitch=clamp(G.camPitch+pitchIn*1.7*dt,-.45,.98);
 }
 
 /* touch joystick + buttons */

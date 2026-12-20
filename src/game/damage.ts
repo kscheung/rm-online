@@ -1,15 +1,27 @@
 // @ts-nocheck
 // 由單檔 prototype 機械拆分而來，行為與原版一致；型別逐步補上。
 import { SFX } from './audio';
-import { screenFlash, showBanner, spawnDmgNum, spawnParticles, spawnShockwave, telegraph } from './fx';
+import { lockRing, screenFlash, showBanner, spawnDmgNum, spawnParticles, spawnShockwave, telegraph } from './fx';
 import { updateHUD } from './hud';
 import { spawnDropFx } from './lobby';
 import { rollConsumableDrop, rollDrop } from './save';
 import { scene } from './scene';
-import { G, P, currentQuest, enemies } from './state';
+import { G, P, currentQuest, enemies, hero } from './state';
 import { $, clamp } from './util';
 
 /* ================= DAMAGE ================= */
+/* 入 ending（死亡/勝利嗰 2 秒）：準星/鎖定指示/蓄力球即刻收起。
+   以前 body.playing 留到結算先除，準星同黃菱形喺死亡畫面照顯示，
+   蓄力中死/贏蓄力球仲凍結喺炮口（updatePlayer 唔再行，冇人熄佢）。 */
+function enterEnding(victory,timer){
+  G.mode="ending";G.endTimer=timer;G.victory=victory;
+  document.body.classList.remove("playing");
+  P.charging=false;P.chargeT=0;P.chargeLv=0;
+  hero.refs.chargeOrb.visible=false;hero.refs.chargeHalo.visible=false;
+  lockRing.visible=false;$("lockmark").classList.add("hidden");
+  var cross=$("cross");if(cross)cross.classList.remove("hot");
+  G.lockTarget=null;
+}
 export function damageEnemy(e,dmg,kind,ja){
   if(!e.alive||e.spawnT>0)return;
   var weak=false;
@@ -49,7 +61,7 @@ export function killEnemy(e){
   if(e.type==="boss"){
     telegraph.visible=false;
     showBanner("ROGUE UNIT DOWN!!","討伐成功",false,2400);
-    G.mode="ending";G.endTimer=2.2;G.victory=true;
+    enterEnding(true,2.2);
     spawnShockwave(e.x,e.z,16,0,0xffd83d);
   }
   updateHUD();
@@ -77,7 +89,7 @@ export function damagePlayer(dmg,fromX,fromZ){
   SFX.hurt();G.shake=Math.max(G.shake,.35);
   var hv=$("hurtvin");hv.style.transition="none";hv.style.opacity=.9;
   requestAnimationFrame(function(){hv.style.transition="opacity .55s";hv.style.opacity=0});
-  if(!G.testMode&&P.hp<=0){P.hp=0;P.dead=true;G.mode="ending";G.endTimer=2.0;G.victory=false;
+  if(!G.testMode&&P.hp<=0){P.hp=0;P.dead=true;enterEnding(false,2.0);
     spawnParticles(P.x,1.5,P.z,80,0x19c8ff,8,1,1.5,7,4);SFX.boom(true);screenFlash(.5);
     showBanner("HUNTER DOWN","裝甲損毀…",true,2200);
   }

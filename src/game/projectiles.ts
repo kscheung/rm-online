@@ -8,6 +8,28 @@ import { LEVEL, gateBlocksProjectile, pointInLevel } from './level';
 import { clamp, lerp } from './util';
 
 /* ================= PROJECTILES / WAVES FX ================= */
+/* 投射物段對關卡牆盒：準星瞄準點停喺牆面，子彈都要停喺牆面。
+   以前只靠 pointInLevel 判出界，兩區之間嘅內牆（footprint 兩邊
+   都係關卡範圍）子彈會穿牆打中牆後敵人，隔牆預清下一區。
+   起點已喺盒入面（貼牆炮口入咗牆盒）就唔擋，俾佢出返嚟，
+   免貼牆平行射擊無故即死。pad 細少少，唔好未到牆面就爆。 */
+function segmentHitsWall(x0,y0,z0,x1,y1,z1,b,pad){
+  var lo=[b[0]-pad,b[1]-pad,b[2]-pad],hi=[b[3]+pad,b[4]+pad,b[5]+pad];
+  var o=[x0,y0,z0],d=[x1-x0,y1-y0,z1-z0];
+  if(o[0]>lo[0]&&o[0]<hi[0]&&o[1]>lo[1]&&o[1]<hi[1]&&o[2]>lo[2]&&o[2]<hi[2])
+    return false;
+  var tmin=0,tmax=1;
+  for(var i=0;i<3;i++){
+    if(Math.abs(d[i])<1e-9){if(o[i]<lo[i]||o[i]>hi[i])return false}
+    else{
+      var t1=(lo[i]-o[i])/d[i],t2=(hi[i]-o[i])/d[i];
+      if(t1>t2){var tmp=t1;t1=t2;t2=tmp}
+      if(t1>tmin)tmin=t1;if(t2<tmax)tmax=t2;
+      if(tmin>tmax)return false;
+    }
+  }
+  return true;
+}
 export function updateProjectiles(dt){
   projectiles.forEach(function(p){
     if(!p.alive)return;
@@ -19,12 +41,23 @@ export function updateProjectiles(dt){
       p.vx=lerp(p.vx,tx/tl*sp,k);p.vy=lerp(p.vy,ty/tl*sp,k);p.vz=lerp(p.vz,tz/tl*sp,k);
     }
     if(p.kind==="ice")p.vy-=2.2*dt;
-    var prevX=p.x,prevZ=p.z;
+    var prevX=p.x,prevY=p.y,prevZ=p.z;
     p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;
     /* 未開閘擋投射物，唔可以隔閘打下一區 */
     if(gateBlocksProjectile(prevX,prevZ,p.x,p.z,p.y)){
       spawnParticles(p.x,p.y,p.z,10,0xff6b81,4,.4,1,6,2);
       p.alive=false;p.grp.visible=false;return}
+    /* 關卡牆擋投射物（同準星瞄準點一致，唔穿內牆） */
+    if(LEVEL.active){
+      var hitWall=false;
+      for(var wi=0;wi<LEVEL.wallBoxes.length;wi++){
+        if(segmentHitsWall(prevX,prevY,prevZ,p.x,p.y,p.z,
+            LEVEL.wallBoxes[wi],.1)){hitWall=true;break}
+      }
+      if(hitWall){
+        spawnParticles(p.x,p.y,p.z,10,0xffc21e,4,.4,1,6,2);
+        p.alive=false;p.grp.visible=false;return}
+    }
     p.grp.position.set(p.x,p.y,p.z);
     p.grp.lookAt(p.x+p.vx,p.y+p.vy,p.z+p.vz);
     if(p.kind==="ice")p.spike.rotation.x=Math.PI/2;

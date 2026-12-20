@@ -31,10 +31,8 @@ export function moveInput(){
   return {x:x,z:z,len:Math.min(1,len)};
 }
 export function facingTarget(){
-  if(G.lockTarget&&G.lockTarget.alive){
-    var dx=G.lockTarget.x-P.x,dz=G.lockTarget.z-P.z;
-    if(dx*dx+dz*dz<1600)return Math.atan2(dx,dz);
-  }
+  /* 高位準星瞄準：射擊/蓄力/光劍一律面向鏡頭 yaw，唔再俾
+     soft lock 目標扯走面向——準星指邊，角色就向邊。 */
   return Math.atan2(-Math.sin(G.camYaw),-Math.cos(G.camYaw));
 }
 export function isJustAttack(){
@@ -92,13 +90,157 @@ export function releaseCharge(){
   fireBuster(P.chargeLv);
   P.chargeT=0;P.chargeLv=0;
 }
-export function aimPoint(){
-  if(G.lockTarget&&G.lockTarget.alive){
-    var t=G.lockTarget;
-    return {x:t.x,y:t.y+t.height*.55,z:t.z,target:t};
+/* ================= 高位準星瞄準 =================
+   鏡頭喺主角後上斜望落去（預設 camPitch .3），準星放 screen
+   正中心預設就會瞄住地下，所以準星水平置中、垂直移高到
+   top 35%（直屏鏡頭拉遠啲，37.5%）。校準：預設 pitch 下
+   準星 ray 喺主角前方約 12 米處正好去到炮口高度（y≈2），
+   預設射擊子彈水平飛（vy≈0），打中同炮口同高嘅敵人；
+   唔改鏡頭預設角度，係準星移位。
+   瞄準點 = 準星 ray 嘅最近命中：敵人（垂直膠囊）/ 爆桶 /
+   障礙 / 牆（關卡 wallBoxes 或 arena 四牆）/ 地面，冇命中就
+   ray 90 米處。子彈由炮口飛向瞄準點，準星指邊打邊，
+   上下瞄跟鏡頭 pitch。CSS #cross top 要同呢度 NDC 對應：
+   top% = (1-NDC_Y)/2。
+   Soft lock 只剩輕微吸附：ray 擦過敵人身邊（離膠囊邊緣
+   1.8° 等值距離內、上限 .65 米）先將瞄準點向敵人中心拉 65%
+   （唔 homing、唔改面向、唔隔牆吸附）；擦唔到就完全唔理，
+   唔會搶瞄準。 */
+export function crosshairNdcY(){return camera.aspect<1?.25:.30}
+var AIM_RANGE=90,AIM_ASSIST_ANGLE=.0314; /* 1.8° */
+function rayBoxT(o,d,b){
+  var tmin=0,tmax=1e9,oa=[o.x,o.y,o.z],da=[d.x,d.y,d.z];
+  for(var i=0;i<3;i++){
+    if(Math.abs(da[i])<1e-9){if(oa[i]<b[i]||oa[i]>b[i+3])return -1}
+    else{
+      var t1=(b[i]-oa[i])/da[i],t2=(b[i+3]-oa[i])/da[i];
+      if(t1>t2){var tmp=t1;t1=t2;t2=tmp}
+      if(t1>tmin)tmin=t1;if(t2<tmax)tmax=t2;
+      if(tmin>tmax)return -1;
+    }
   }
-  var fx=-Math.sin(G.camYaw)*Math.cos(G.camPitch),fz=-Math.cos(G.camYaw)*Math.cos(G.camPitch);
-  return {x:P.x+fx*24,y:1.6-Math.sin(G.camPitch)*10,z:P.z+fz*24,target:null};
+  return tmin;
+}
+/* ray 對垂直膠囊（軸 x,z，y0..y1，半徑 r）：回最近點嘅 ray 參數，
+   距離 > r 回 -1。敵人/爆桶/障礙共用，形狀同投射物碰撞一致。 */
+function rayCapsuleT(o,d,x,z,y0,y1,r){
+  var ex=o.x-x,ez=o.z-z;
+  var a=d.x*d.x+d.z*d.z,b=ex*d.x+ez*d.z;
+  var t=a>1e-9?-b/a:0;
+  t=clamp(t,0,AIM_RANGE);
+  /* 軸上最近點 y 夾喺膠囊範圍，兩邊迭代一次夠準 */
+  for(var i=0;i<2;i++){
+    var py=clamp(o.y+d.y*t,y0,y1);
+    var oy=o.y-py;
+    var dd=d.x*d.x+d.y*d.y+d.z*d.z;
+    t=clamp(-(ex*d.x+oy*d.y+ez*d.z)/dd,0,AIM_RANGE);
+  }
+  var px=o.x+d.x*t-x,py2=o.y+d.y*t-clamp(o.y+d.y*t,y0,y1),pz=o.z+d.z*t-z;
+  return Math.hypot(px,py2,pz)<=r?t:-1;
+}
+export function crosshairRay(){
+  camera.updateMatrixWorld();
+  /* 由準星 screen 位置（水平置中、垂直移高）unproject 出 ray，
+     唔再用鏡頭正前方，唔係準星畫面同實際瞄準會唔對位。 */
+  var dir=new THREE.Vector3(0,crosshairNdcY(),.5).unproject(camera)
+    .sub(camera.position).normalize();
+  return {origin:camera.position.clone(),dir:dir};
+}
+export function aimPoint(){
+  var ray=crosshairRay(),o=ray.origin,d=ray.dir;
+  /* 角色前方先算命中：鏡頭同角色之間嘅牆/物件唔好做瞄準點，
+     唔係子彈會向後飛。容許角色平面前少少（貼身敵人）。 */
+  var playerT=(P.x-o.x)*d.x+(P.y+1.6-o.y)*d.y+(P.z-o.z)*d.z;
+  var minT=Math.max(.5,playerT-.75);
+  var bestT=AIM_RANGE,best={kind:"range",target:null,assist:false};
+  function consider(t,kind,target){
+    if(t>=minT&&t<bestT){bestT=t;best={kind:kind,target:target||null,assist:false}}
+  }
+  enemies.forEach(function(e){
+    if(!e.alive||e.spawnT>0)return;
+    consider(rayCapsuleT(o,d,e.x,e.z,e.y+.15,e.y+e.height-.15,e.r+.12),
+      "enemy",e);
+  });
+  barrels.forEach(function(b){
+    if(b.alive)consider(rayCapsuleT(o,d,b.x,b.z,.1,2.0,b.r),"barrel",null);
+  });
+  obstacles.forEach(function(ob){
+    consider(rayCapsuleT(o,d,ob.x,ob.z,0,ob.h,ob.r*.9),"obstacle",null);
+  });
+  if(LEVEL.active){
+    LEVEL.wallBoxes.forEach(function(b){consider(rayBoxT(o,d,b),"wall",null)});
+  }else if(G.area!=="lobby"){
+    var W=ARENA+1;
+    [[-W-2,0,-W-.6,W+2,7.6,-W+.6],[-W-2,0,W-.6,W+2,7.6,W+.6],
+     [-W-.6,0,-W-2,-W+.6,7.6,W+2],[W-.6,0,-W-2,W+.6,7.6,W+2]
+    ].forEach(function(b){consider(rayBoxT(o,d,b),"wall",null)});
+  }
+  if(d.y<-1e-6)consider(-o.y/d.y,"ground",null);
+  var point={x:o.x+d.x*bestT,y:o.y+d.y*bestT,z:o.z+d.z*bestT,
+    target:best.target,kind:best.kind,assist:false,dist:bestT,
+    dir:{x:d.x,y:d.y,z:d.z}};
+  /* 輕微吸附：冇直接命中敵人先考慮；敵人要喺準星 1.8° 內、
+     喺角色前方、而且唔俾牆/障礙擋住（佢嘅距離唔遠過現有命中
+     太多）。瞄準點只向中心拉 65%，子彈照直線飛，唔 homing。 */
+  if(best.kind!=="enemy"){
+    var assist=null,assistMiss=1e9,assistT=0;
+    enemies.forEach(function(e){
+      if(!e.alive||e.spawnT>0)return;
+      var cx=e.x-o.x,cy=e.y+e.height*.55-o.y,cz=e.z-o.z;
+      var dist=Math.hypot(cx,cy,cz);if(dist<minT||dist>AIM_RANGE)return;
+      if(dist>=bestT+e.r+1)return; /* 俾牆/障礙擋住唔吸附 */
+      /* ray 離敵人膠囊軸最近距離，減半徑 = 擦過邊緣幾多 */
+      var t=clamp(cx*d.x+cy*d.y+cz*d.z,0,AIM_RANGE);
+      var qy=clamp(o.y+d.y*t,e.y+.15,e.y+e.height-.15);
+      var miss=Math.hypot(o.x+d.x*t-e.x,o.y+d.y*t-qy,o.z+d.z*t-e.z)-(e.r+.12);
+      var allowed=clamp(dist*Math.tan(AIM_ASSIST_ANGLE),.12,.65);
+      if(miss>0&&miss<=allowed&&miss<assistMiss){
+        assistMiss=miss;assist=e;assistT=dist;
+      }
+    });
+    if(assist){
+      var rx=o.x+d.x*assistT,ry=o.y+d.y*assistT,rz=o.z+d.z*assistT;
+      point.x=lerp(rx,assist.x,.65);
+      point.y=lerp(ry,assist.y+assist.height*.55,.65);
+      point.z=lerp(rz,assist.z,.65);
+      point.target=assist;point.kind="enemy";point.assist=true;
+      point.dist=assistT;
+    }
+  }
+  return point;
+}
+/* 電鏈等技能揀目標：準星直接/吸附目標優先，其次準星錐形
+   （maxAngle）內最接近準星嘅敵人；唔再自動揀最近嗰隻。 */
+export function crosshairTarget(maxAngle){
+  var aim=aimPoint();
+  if(aim.target)return aim.target;
+  var ray=crosshairRay(),o=ray.origin,d=ray.dir;
+  var playerT=(P.x-o.x)*d.x+(P.y+1.6-o.y)*d.y+(P.z-o.z)*d.z;
+  var best=null,bestAng=maxAngle||.22;
+  enemies.forEach(function(e){
+    if(!e.alive||e.spawnT>0)return;
+    var cx=e.x-o.x,cy=e.y+e.height*.55-o.y,cz=e.z-o.z;
+    var dist=Math.hypot(cx,cy,cz);
+    if(dist<playerT-.75||dist>34)return;
+    var ang=Math.acos(clamp((cx*d.x+cy*d.y+cz*d.z)/dist,-1,1));
+    if(ang<bestAng){bestAng=ang;best=e}
+  });
+  return best;
+}
+export function crosshairInfo(){
+  var el=$("cross"),r=el?el.getBoundingClientRect():null;
+  var aim=G.mode==="playing"?aimPoint():null;
+  return {
+    centerX:r?r.left+r.width/2:null,centerY:r?r.top+r.height/2:null,
+    centerXPct:r?(r.left+r.width/2)/innerWidth*100:null,
+    centerYPct:r?(r.top+r.height/2)/innerHeight*100:null,
+    ndcY:crosshairNdcY(),
+    viewportX:innerWidth/2,viewportY:innerHeight/2,
+    visible:!!el&&getComputedStyle(el).display!=="none",
+    hot:!!el&&el.classList.contains("hot"),
+    aim:aim?{x:aim.x,y:aim.y,z:aim.z,kind:aim.kind,assist:aim.assist,
+      dist:aim.dist,target:aim.target?aim.target.type:null}:null
+  };
 }
 export function muzzlePos(){
   var v=new THREE.Vector3();hero.refs.muzzle.getWorldPosition(v);return v;
@@ -113,7 +255,7 @@ export function fireBuster(lv){
   var dmg=atk[lv]*mult;
   fireProjectile({friendly:true,kind:"buster",x:m.x,y:m.y,z:m.z,
     vx:dx/l*speed,vy:dy/l*speed,vz:dz/l*speed,dmg:dmg,r:lv===2?1.15:lv===1?.8:.55,
-    scale:lv===2?2.6:lv===1?1.7:1,target:aim.target,homing:aim.target?2.6:0,
+    scale:lv===2?2.6:lv===1?1.7:1,target:null,homing:0, /* 準星直線射擊，唔 homing */
     pierce:lv===2,ja:ja,color:lv===2?0xffd83d:lv===1?0x19c8ff:0x1e9bff,
     coreColor:lv===2?0xfff6c9:0xffffff,life:1.8});
   SFX.shoot(lv);
@@ -175,12 +317,19 @@ function castIce(sk){
   if(!spendWE(sk.cost))return;
   var ja=isJustAttack(),mult=registerAttack(ja);
   P.ry=facingTarget();P.attackAnimT=.4;P.saberCd=Math.max(P.saberCd,.3);
+  /* 冰散跟準星：扇面中心 = 炮口→準星瞄準點，上下瞄一齊跟，
+     扇面喺瞄準方向嘅水平切平面展開。 */
   var aim=aimPoint(),m=muzzlePos();
-  var baseAng=Math.atan2(aim.x-P.x,aim.z-P.z);
+  var dir=new THREE.Vector3(aim.x-m.x,aim.y-m.y,aim.z-m.z).normalize();
+  var right=new THREE.Vector3().crossVectors(dir,new THREE.Vector3(0,1,0));
+  if(right.lengthSq()<1e-6)right.set(1,0,0);right.normalize();
+  var up2=new THREE.Vector3().crossVectors(right,dir).normalize();
   for(var i=0;i<7;i++){
-    var a=baseAng+(i-3)*.13,sp=30;
+    var v=dir.clone().applyAxisAngle(up2,(i-3)*.13)
+      .applyAxisAngle(right,rand(-.015,.035));
+    var sp=30;
     fireProjectile({friendly:true,kind:"ice",x:m.x,y:m.y,z:m.z,
-      vx:Math.sin(a)*sp,vy:rand(-.6,1.2),vz:Math.cos(a)*sp,
+      vx:v.x*sp,vy:v.y*sp,vz:v.z*sp,
       dmg:11*mult,r:.65,scale:1.15,slow:3,ja:ja,life:1.1,color:0x8fe8ff});
   }
   SFX.ice();
@@ -188,12 +337,11 @@ function castIce(sk){
   updateHUD(true);
 }
 function castElec(sk){
-  var first=G.lockTarget&&G.lockTarget.alive?G.lockTarget:null;
-  if(!first){
-    var best=1e9;enemies.forEach(function(e){if(e.alive&&e.spawnT<=0){
-      var d=Math.hypot(e.x-P.x,e.z-P.z);if(d<best){best=d;first=e}}});
-    if(!first||best>26){spawnDmgNum(P.x,P.y+2.9,P.z,"冇目標！","hurt",17);SFX.empty();return}
-  }
+  /* 電鏈跟準星：準星目標優先，其次準星錐形內最接近準星嗰隻，
+     唔再自動揀最近敵人（準星指邊電邊）。 */
+  var first=crosshairTarget(.22);
+  if(!first||Math.hypot(first.x-P.x,first.z-P.z)>30){
+    spawnDmgNum(P.x,P.y+2.9,P.z,"準星附近冇目標！","hurt",17);SFX.empty();return}
   if(!spendWE(sk.cost))return;
   var ja=isJustAttack(),mult=registerAttack(ja);
   P.ry=facingTarget();P.attackAnimT=.45;P.saberCd=Math.max(P.saberCd,.3);
@@ -220,6 +368,7 @@ function castSpin(sk){
   if(P.saberCd>0)return;
   if(!spendWE(sk.cost))return;
   var ja=isJustAttack(),mult=registerAttack(ja);
+  P.ry=facingTarget();
   P.saberCd=.55;P.saberT=.34;P.attackAnimT=.4;P.saberStage=1;ANIM.skillKind="spin";
   hero.refs.blade.visible=true;hero.refs.bladeCore.visible=true;
   spawnArc(P.x,P.y,P.z,P.ry,3);
@@ -460,10 +609,20 @@ export function animateHero(dt,hSpeed,moveLen){
   /* GLB Hunter 已載入：動作交俾 AnimationMixer 狀態混合
      （glbHunter.ts），程序 pose 唔行；未載入/冇 GLB 照舊程序版。
      dt 已經俾 loop 按慢動作 x0.3 / hitstop 縮放，mixer 一齊慢。 */
+  /* 炮口跟準星高低/左右微調：瞄準方向 = 炮口→準星瞄準點，
+     換算成相對角色面向嘅 yaw 偏移 + pitch 俾 GLB 瞄準層。 */
+  var aimYawOff=0,aimPitch=0;
+  if(P.charging||(P.attackAnimT>0&&P.saberT<=0)){
+    var ap=aimPoint(),mp=muzzlePos();
+    var adx=ap.x-mp.x,ady=ap.y-mp.y,adz=ap.z-mp.z;
+    aimYawOff=angDiff(Math.atan2(adx,adz),P.ry);
+    aimPitch=Math.atan2(ady,Math.hypot(adx,adz));
+  }
   if(updateGlbHero(dt,{dead:P.dead,dashT:P.dashT,saberT:P.saberT,
       saberStage:P.saberStage,skillKind:ANIM.skillKind,
       attackAnimT:P.attackAnimT,charging:P.charging,chargeLv:P.chargeLv,hurtT:P.hurtT,
-      grounded:P.grounded,vy:P.vy,hSpeed:hSpeed||0}))return;
+      grounded:P.grounded,vy:P.vy,hSpeed:hSpeed||0,
+      aimYawOff:aimYawOff,aimPitch:aimPitch}))return;
   var r=hero.refs,t=G.animTime; /* animTime 跟遊戲時間倍率行，慢動作連待機呼吸一齊慢 */
   dt=clamp(dt,0,.05); /* 首幀 rAF timestamp 可能細過 performance.now，負 dt 會令指數阻尼爆炸 */
   var A=ANIM;
@@ -605,7 +764,7 @@ export function animateHero(dt,hSpeed,moveLen){
   if(A.aimW>.003){
     var recoil=A.recoilT>0?Math.sin((A.recoilT/.22)*Math.PI)*A.recoilStr:0;
     var tremor=P.charging&&P.chargeLv===2?Math.sin(t*47)*.012:0;
-    var aimArmX=-Math.PI/2-.16*recoil+tremor;
+    var aimArmX=-Math.PI/2-clamp(aimPitch,-.6,.7)-.16*recoil+tremor; /* 跟準星上下瞄 */
     pose.armRx=lerp(pose.armRx,aimArmX,A.aimW);
     pose.armRz=lerp(pose.armRz,-.05,A.aimW);
     pose.elRx=lerp(pose.elRx,-.06-.3*recoil,A.aimW); /* 肘吸收後座 */
@@ -764,17 +923,13 @@ function saberPose(){
   return p;
 }
 export function updateLock(){
-  var best=null,bestScore=1e9;
-  var fx=-Math.sin(G.camYaw),fz=-Math.cos(G.camYaw);
-  enemies.forEach(function(e){
-    if(!e.alive||e.spawnT>0)return;
-    var dx=e.x-P.x,dz=e.z-P.z,d=Math.hypot(dx,dz);
-    if(d>32)return;
-    var dot=d>0?(dx*fx+dz*fz)/d:1;
-    var score=d-(dot>0?dot*9:-14);
-    if(score<bestScore){bestScore=score;best=e}
-  });
+  /* Soft lock 而家只係準星指示：準星直接/吸附打中邊隻，
+     邊隻先有黃菱形 + 地面圈，準星同時變黃（hot）。
+     唔再自動鎖最近敵人，唔扯面向、唔 homing。 */
+  var aim=aimPoint(),best=aim.target;
   G.lockTarget=best;
+  var cross=$("cross");
+  if(cross)cross.classList.toggle("hot",!!best);
   if(best){
     lockRing.visible=true;
     lockRing.position.set(best.x,.06,best.z);
@@ -787,4 +942,3 @@ export function updateLock(){
       $("lockhpfill").style.transform="scaleX("+clamp(best.hp/best.maxHp,0,1)+")"}
   }else{lockRing.visible=false;$("lockmark").classList.add("hidden")}
 }
-

@@ -6,7 +6,7 @@ import { SFX, audioInit } from './audio';
 import { applyHunterGear, buildBoss, buildFlyer, buildHeavy, buildHunter, buildMelee } from './characters';
 import { ENEMY_DEF } from './data';
 import { QUESTS, QUEST_BY_ID, questUnlocked } from './quests';
-import { clearFx, showBanner, spawnBeam, spawnParticles } from './fx';
+import { clearFx, lockRing, showBanner, spawnBeam, spawnParticles } from './fx';
 import { initGlbHunter, setGlbWeaponVisibility } from './glbHunter';
 import { resetHudDisp, updateHUD } from './hud';
 import { clearPickups, resetTeleportFx, setLobbyVisible } from './lobby';
@@ -115,6 +115,7 @@ export function clearQuestScene(keepLevel){
   P.charging=false;P.chargeT=0;P.chargeLv=0;P.saberT=0;P.dashT=0;
   hero.refs.blade.visible=false;hero.refs.bladeCore.visible=false;
   hero.refs.chargeOrb.visible=false;hero.refs.chargeHalo.visible=false;
+  var crossEl=$("cross");if(crossEl)crossEl.classList.remove("hot");
   heroMats.forEach(function(m){m.emissive.setHex(0x000000)});
   $("bossbar").classList.add("hidden");
 }
@@ -267,7 +268,7 @@ export function startQuest(questId,seed){
   ["titleScr","endScr","pauseScr","questScr","loadoutScr","shopScr"].forEach(function(id){
     $(id).classList.add("hidden")});
   $("hud").classList.remove("hidden");
-  $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E / ←→</b> 轉鏡頭<br>"+
+  $("hint").innerHTML="<div><b>WASD</b> 移動 ・ <b>拖動滑鼠 / Q·E / ←→↑↓</b> 轉鏡頭・準星瞄準（準星變黃=打中敵人）<br>"+
     "<b>左鍵</b> 普攻（手炮長按蓄力 / 光劍三段）・ <b>Tab/Z/滾輪</b> 切換武器 palette<br>"+
     "<b>1/2/3</b> 技能（右鍵/F = 技能 1）・ <b>6-0</b> 道具快捷格 ・ <b>Shift</b> Dash ・ <b>Space</b> 跳 ・ <b>R</b> 備用能源罐<br>"+
     "<b>M</b> 全地圖 ・ <b>F9 / `</b> 測試模式（無敵・WE ∞）・ <b>F10</b> 慢動作 x0.3</div>";
@@ -303,9 +304,17 @@ export function lockPointer(){
 }
 /* 全地圖（M）：任務中開圖即暫停（mode=paused，敵人/計時/特效停），
    再按 M/Esc 或關閉掣先繼續。大廳/標題冇任務地圖，唔開。 */
+/* 暫停/全地圖：鎖定圈/菱形/準星 hot/蓄力球收起，唔好漏喺選單外。
+   純視覺同步，唔取消蓄力；resume 後 updateLock/updatePlayer
+   下一幀會按實際狀態顯示返。 */
+function hideAimIndicators(){
+  lockRing.visible=false;$("lockmark").classList.add("hidden");
+  var cross=$("cross");if(cross)cross.classList.remove("hot");
+  hero.refs.chargeOrb.visible=false;hero.refs.chargeHalo.visible=false;
+}
 export function openFullMap(){
   if(G.mode!=="playing"||!LEVEL.active)return false;
-  G.mapOpen=true;G.mode="paused";document.body.classList.remove("playing");
+  G.mapOpen=true;G.mode="paused";document.body.classList.remove("playing");hideAimIndicators();
   showCamHint(false);
   $("fullMapScr").classList.remove("hidden");
   drawFullMap();
@@ -328,7 +337,7 @@ export function toggleFullMap(){
   return openFullMap();
 }
 export function pauseGame(){
-  if(G.mapOpen||G.mode!=="playing")return;G.mode="paused";document.body.classList.remove("playing");$("pauseScr").classList.remove("hidden");
+  if(G.mapOpen||G.mode!=="playing")return;G.mode="paused";document.body.classList.remove("playing");hideAimIndicators();$("pauseScr").classList.remove("hidden");
   showCamHint(false);
   if(document.pointerLockElement)document.exitPointerLock();
 }
