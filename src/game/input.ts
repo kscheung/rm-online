@@ -7,11 +7,29 @@ import { normalAttackDown, normalAttackUp, tryDash, tryHeal, tryJump, tryPalette
 import { renderer } from './scene';
 import { G, closeFullMap, enableDragMode, enterLobby, lockPointer, pauseGame, resumeGame, showCamHint, toggleFullMap, toggleSlowMotion, toggleTestMode } from './state';
 import { $, clamp } from './util';
+import { initTuneButton, toggleTunePanel, tunePanelOpen } from './tune';
 
 /* ================= INPUT ================= */
 export var keys={},mouseDown=false;
 export var joyVec={x:0,y:0};
 addEventListener("keydown",function(e){
+  /* 調較面板開關鍵最優先：F11 係瀏覽器全螢幕鍵未必擋得住，
+     F8 做後備；focus 喺面板滑桿/複製框嗰陣都要開關得到 */
+  if(e.code==="F8"||e.code==="F11"){
+    e.preventDefault();if(!e.repeat)toggleTunePanel();return;
+  }
+  /* 面板 focus 衝突：滑桿 focus 時方向鍵交返滑桿原生微調
+     （唔 set keys、唔 preventDefault，鏡頭唔好跟住轉）；
+     WASD 等其他鍵照常郁角色，方便一邊行一邊調。
+     複製參數 textarea focus 時遊戲鍵全部唔觸發（打字/選字優先）。 */
+  if(tunePanelOpen()){
+    var ae=document.activeElement;
+    if(ae&&ae.tagName==="TEXTAREA"&&ae.closest&&ae.closest("#tunePanel"))return;
+    if(ae&&ae.tagName==="INPUT"&&ae.type==="range"&&ae.closest&&
+       ae.closest("#tunePanel")&&e.code.indexOf("Arrow")===0){
+      keys[e.code]=false;return;
+    }
+  }
   if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Tab"].indexOf(e.code)>=0)e.preventDefault();
   if(e.repeat)return;keys[e.code]=true;audioInit();
   if(e.code==="F9"||e.code==="Backquote"){e.preventDefault();toggleTestMode();return}
@@ -62,6 +80,12 @@ document.addEventListener("pointerlockchange",function(){
   }else{
     var wasLocked=lockActive;lockActive=false;
     if(G.mapOpen){/* 開全地圖主動退 lock，唔好彈暫停畫面 */}
+    else if(tunePanelOpen()){
+      /* 開調較面板主動退 lock 俾拉滑桿，唔好當 Esc 暫停；
+         遊戲照行（即時睇姿勢），閂面板行 drag mode，
+         㩒返 canvas 先再 lock（唔自動重新 lock，避冷卻期） */
+      enableDragMode();
+    }
     else if(G.mode==="playing"){
       if(wasLocked)pauseGame(); /* player pressed Esc to leave the lock */
       else enableDragMode();    /* lock never engaged: drag-to-look */
@@ -172,6 +196,7 @@ $("fullMapClose").addEventListener("click",function(e){closeFullMap();e.currentT
    避免之後㩒 Space 跳嗰陣 focus 喺掣上面再觸發一次 click */
 $("testModeBtn").addEventListener("click",function(e){audioInit();toggleTestMode();e.currentTarget.blur()});
 $("slowMotionBtn").addEventListener("click",function(e){audioInit();toggleSlowMotion();e.currentTarget.blur()});
+initTuneButton();
 /* palette bar 掣委派：技能格 / subpalette / palette 組指示 */
 $("paletteBar").addEventListener("click",function(e){
   var t=e.target.closest?e.target.closest("[data-skill],[data-sub],[data-palette]"):null;

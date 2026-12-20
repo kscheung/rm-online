@@ -12,6 +12,7 @@ import { resetHudDisp, updateHUD } from './hud';
 import { clearPickups, resetTeleportFx, setLobbyVisible } from './lobby';
 import { SAVE, awardQuestCredits, currentWeaponItem, derivedStats, equippedItem, persistSave } from './save';
 import { OUTLINE_MAT, renderer, scene, setThemeTint } from './scene';
+import { toggleTunePanel } from './tune'; /* tune 冇 import 其他 game 模組，冇 cycle */
 import { $, clamp, fmtTime, rand } from './util';
 
 /* ================= GAME STATE ================= */
@@ -216,6 +217,7 @@ export function resetToTitle(){
   applyEquipment(true); /* 跟存檔裝備計上限，HP/WE 滿 */
   document.body.classList.remove("playing","lobby","test-mode");
   if(document.pointerLockElement)document.exitPointerLock();
+  toggleTunePanel(false); /* 面板 z-index 高過標題 overlay，唔好殘留 */
   $("titleScr").classList.remove("hidden");
   ["hud","endScr","pauseScr","questScr","loadoutScr","shopScr","bossbar",
    "objective","seedLabel","minimap","fullMapScr","acceptedQuest","interactPrompt",

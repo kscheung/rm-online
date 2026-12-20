@@ -131,15 +131,15 @@
      斜望落，準星移高預設射擊先水平，唔瞄地下。任務中先顯示
      （大廳/選單/暫停/全地圖一律隱藏）。轉鏡頭即瞄準；
      hot = 準星打中/吸附緊敵人，變黃提示。 */
-  #cross{display:none;position:absolute;left:50%;top:35%;width:92px;height:92px;transform:translate(-50%,-50%);pointer-events:none}
-  @media (max-aspect-ratio:1/1){#cross{top:37.5%}}
+  #cross{display:none;position:absolute;left:50%;top:var(--cross-top,35%);width:92px;height:92px;transform:translate(-50%,-50%);pointer-events:none}
+  @media (max-aspect-ratio:1/1){#cross{top:var(--cross-top-portrait,37.5%)}}
   body.playing:not(.lobby) #cross{display:block}
   #cross.hot svg g{stroke:#ffd83d}
   #cross.hot .dot{background:#ffd83d}
   #cross svg{width:100%;height:100%;overflow:visible}
   #cross .dot{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;background:#fff;border:1px solid #000;border-radius:50%}
-  #jaText{position:absolute;left:50%;top:calc(35% + 52px);transform:translateX(-50%) skewX(-10deg);font-weight:900;font-style:italic;font-size:15px;color:#ffd83d;text-shadow:2px 2px 0 #000;opacity:0;letter-spacing:.05em}
-  @media (max-aspect-ratio:1/1){#jaText{top:calc(37.5% + 52px)}}
+  #jaText{position:absolute;left:50%;top:calc(var(--cross-top,35%) + 52px);transform:translateX(-50%) skewX(-10deg);font-weight:900;font-style:italic;font-size:15px;color:#ffd83d;text-shadow:2px 2px 0 #000;opacity:0;letter-spacing:.05em}
+  @media (max-aspect-ratio:1/1){#jaText{top:calc(var(--cross-top-portrait,37.5%) + 52px)}}
 
   #lockmark{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:none}
   /* 鎖定菱形同準星同一顯示條件：暫停/全地圖/結算/大廳唔漏出嚟 */
@@ -621,3 +621,32 @@
     .shop-notice{font-size:12px;padding:6px 8px}
     .shop-card .bigbtn{padding:10px;font-size:18px}
   }
+
+  /* ---------- 動作調較面板 F11 ---------- */
+  #tunePanel{position:fixed;right:12px;top:12px;width:300px;max-width:86vw;
+    max-height:calc(100dvh - 24px);overflow-y:auto;z-index:40;
+    background:rgba(8,18,44,.86);border:3px solid #0a0a12;color:#cfeaff;
+    padding:12px 14px;box-shadow:4px 4px 0 rgba(0,0,0,.55);
+    font-size:13px;backdrop-filter:blur(3px)}
+  #tunePanel.hidden{display:none}
+  .tune-head{display:flex;justify-content:space-between;align-items:center;
+    font-size:16px;color:#ffd83d}
+  .tune-head button{background:none;border:2px solid #0a0a12;color:#fff;
+    width:32px;height:32px;font-weight:900;cursor:pointer}
+  .tune-note{margin:6px 0 2px;color:#9fd8ff;font-size:12px;line-height:1.5}
+  .tune-group{margin:12px 0 4px;color:#7dd7ff;font-weight:900;
+    border-bottom:2px solid rgba(125,215,255,.35);padding-bottom:2px}
+  .tune-row{display:flex;align-items:center;gap:8px;margin:5px 0}
+  .tune-row span{flex:0 0 118px}
+  .tune-row input{flex:1;min-width:0;accent-color:#ffd83d;height:28px}
+  .tune-row b{flex:0 0 42px;text-align:right;color:#ffd83d;
+    font-variant-numeric:tabular-nums}
+  .tune-btns{display:flex;gap:8px;margin-top:14px}
+  .tune-btns button{flex:1;min-height:42px;font-weight:900;cursor:pointer;
+    border:3px solid #0a0a12;background:linear-gradient(180deg,#ffe45e,#ffb800);
+    color:#111}
+  .tune-btns button:last-child{background:rgba(255,255,255,.14);color:#cfeaff}
+  .tune-status{margin-top:8px;color:#51ff8a;font-weight:700;min-height:18px}
+  #tuneCopyBox{width:100%;margin-top:6px;background:#0a1230;color:#cfeaff;
+    border:2px solid #0a0a12;font-size:11px}
+  #tuneCopyBox.hidden{display:none}

@@ -16,6 +16,7 @@ import { SKILL_BY_ID } from './skills';
 import { camera } from './scene';
 import { G, P, enemies, hero, heroMats, refreshHeroGear } from './state';
 import { $, REDUCED, angDiff, clamp, lerp, rand } from './util';
+import { TUNE } from './tune';
 
 export var mouseChargeHeld=false;
 /* ================= PLAYER ACTIONS ================= */
@@ -106,7 +107,7 @@ export function releaseCharge(){
    1.8° 等值距離內、上限 .65 米）先將瞄準點向敵人中心拉 65%
    （唔 homing、唔改面向、唔隔牆吸附）；擦唔到就完全唔理，
    唔會搶瞄準。 */
-export function crosshairNdcY(){return camera.aspect<1?.25:.30}
+export function crosshairNdcY(){var top=TUNE.crosshairTop+(camera.aspect<1?2.5:0);return 1-top/50}
 var AIM_RANGE=90,AIM_ASSIST_ANGLE=.0314; /* 1.8° */
 function rayBoxT(o,d,b){
   var tmin=0,tmax=1e9,oa=[o.x,o.y,o.z],da=[d.x,d.y,d.z];

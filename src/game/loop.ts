@@ -22,6 +22,7 @@ import { SAVE, awardQuestCredits, buyConsumable, consumeItem, currentPalette, cu
 import { ANIM, trySkill, trySwitchPalette, useSubpalette } from './player';
 import { damageEnemy, damagePlayer } from './damage';
 import { $, REDUCED, lerp, rand } from './util';
+import { TUNE, toggleTunePanel } from './tune';
 
 /* ================= CAMERA / WAVE FLOW / LOOP ================= */
 /* 鏡頭遮擋：鏡頭距離/角度只跟玩家操作，永遠唔因牆或障礙拉近、
@@ -307,8 +308,8 @@ export function updateCamera(dt){
      角色偏左下，準星唔俾身體/手炮遮住。偏移唔誇張：
      橫 1.55（直屏 1.15）、注視高度 2.05。
      WASD 相對鏡頭 yaw 不變，W 即係向準星方向行。 */
-  var dist=camera.aspect<1?13.2:9.6,cp=Math.cos(G.camPitch),sp=Math.sin(G.camPitch);
-  var shoulder=camera.aspect<1?1.15:1.55;
+  var dist=TUNE.camDist*(camera.aspect<1?13.2/9.6:1),cp=Math.cos(G.camPitch),sp=Math.sin(G.camPitch);
+  var shoulder=TUNE.shoulder*(camera.aspect<1?1.15/1.55:1);
   var rightX=Math.cos(G.camYaw),rightZ=-Math.sin(G.camYaw);
   var tx=P.x+Math.sin(G.camYaw)*dist*cp+rightX*shoulder;
   var tz=P.z+Math.cos(G.camYaw)*dist*cp+rightZ*shoulder;
@@ -406,7 +407,7 @@ export function initGame(){
 }
 
 /* headless 驗證用 hooks：俾自動測試驅動完整循環，唔影響玩法 */
-window.__RM_TEST__={G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_CATALOG,
+window.__RM_TEST__={TUNE:TUNE,toggleTunePanel:toggleTunePanel,G:G,P:P,SAVE:SAVE,QUESTS:QUESTS,EQUIPMENT_CATALOG:EQUIPMENT_CATALOG,
   SKILL_CATALOG:SKILL_CATALOG,currentPalette:currentPalette,
   currentWeaponItem:currentWeaponItem,switchPalette:switchPalette,
   trySwitchPalette:trySwitchPalette,trySkill:trySkill,useSubpalette:useSubpalette,
