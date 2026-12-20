@@ -10,7 +10,7 @@ import { updateHUD } from './hud';
 import { updateGlbHero } from './glbHunter';
 import { joyVec, keys, padVec, updateKeyboardCamera } from './input';
 import { LOBBY_BOUNDS, lobbyColliders } from './lobby';
-import { SAVE, consumeItem, consumableCount, currentPalette, currentWeaponItem, setActivePalette, skillUnlocked, switchPalette } from './save';
+import { SAVE, consumeItem, consumableCount, currentPalette, currentWeaponAttack, currentWeaponItem, setActivePalette, skillUnlocked, switchPalette } from './save';
 import { EQUIPMENT_BY_ID } from './equipment';
 import { SKILL_BY_ID } from './skills';
 import { camera } from './scene';
@@ -415,7 +415,7 @@ export function fireBuster(lv){
   var aim=aimPoint(),m=muzzlePos();
   var dx=aim.x-m.x,dy=aim.y-m.y,dz=aim.z-m.z,l=Math.hypot(dx,dy,dz)||1;
   var speed=lv===2?46:lv===1?40:38;
-  var atk=(currentWeaponItem()||{}).attack||[13,30,58];
+  var atk=currentWeaponAttack()||[13,30,58];
   var dmg=atk[lv]*mult;
   fireProjectile({friendly:true,kind:"buster",x:m.x,y:m.y,z:m.z,
     vx:dx/l*speed,vy:dy/l*speed,vz:dz/l*speed,dmg:dmg,r:lv===2?1.15:lv===1?.8:.55,
@@ -440,7 +440,7 @@ export function trySaber(){
   SFX.saber(stage);
   /* lunge */
   P.vx+=Math.sin(P.ry)*(stage===2?7:4.5);P.vz+=Math.cos(P.ry)*(stage===2?7:4.5);
-  var atk=(currentWeaponItem()||{}).attack||[19,21,32];
+  var atk=currentWeaponAttack()||[19,21,32];
   var dmg=atk[stage]*mult,hitAny=false;
   enemies.forEach(function(e){
     if(!e.alive||e.spawnT>0)return;

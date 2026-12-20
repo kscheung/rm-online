@@ -9,7 +9,7 @@ import { pickups } from './lobby';
 import { frameHUD, hudDisp, updateHUD } from './hud';
 import { glbInfo, isGlbActive } from './glbHunter';
 import { gamepadInfo, resetInputState, updateGamepad, updateKeyboardCamera } from './input';
-import { FACILITIES, LOBBY_BOUNDS, LOBBY_WALL_BOXES, STATIONS, acceptQuest, bindLobbyUI, cancelAcceptedQuest, departFromTeleporter, lobbyColliders, lobbyFadeables, lobbyGroup, closePanels, openLoadout, openQuestPanel, openShop, renderLoadout, renderShop, tryInteract, updateInteract, teleportFxState, updateLobbyFx, updatePickups } from './lobby';
+import { FACILITIES, LOBBY_BOUNDS, LOBBY_WALL_BOXES, STATIONS, acceptQuest, bindLobbyUI, cancelAcceptedQuest, departFromTeleporter, lobbyColliders, lobbyFadeables, lobbyGroup, closePanels, openLoadout, openForge, openQuestPanel, openShop, renderForge, renderLoadout, renderShop, tryInteract, updateInteract, teleportFxState, updateLobbyFx, updatePickups } from './lobby';
 import { aimPoint, animateHero, autoAimInfo, crosshairInfo, crosshairTarget, facingTarget, fireBuster, switchAutoAimTarget, updateAutoAim, updateLock, updatePlayer } from './player';
 import { updateProjectiles, updateShockwaves } from './projectiles';
 import { camera, renderer, scene, skyGroup, sun } from './scene';
@@ -18,7 +18,7 @@ import { G, P, TEST_SLOW_SCALE, acceptedQuest, applyEquipment, closeFullMap, tog
 import { EQUIPMENT_CATALOG } from './equipment';
 import { SKILL_CATALOG } from './skills';
 import { QUESTS } from './quests';
-import { SAVE, awardQuestCredits, buyConsumable, consumeItem, currentPalette, currentWeaponItem, equipInstance, grantItem, setPaletteSkill, setPaletteWeapon, sellConsumable, sellEquipment, setSubpalette, skillUnlocked, switchPalette, unequipSlot } from './save';
+import { SAVE, awardQuestCredits, buyConsumable, consumeItem, currentPalette, currentWeaponAttack, currentWeaponItem, derivedStats, enhanceEquipment, enhanceList, equipInstance, grantItem, setPaletteSkill, setPaletteWeapon, sellConsumable, sellEquipment, setSubpalette, skillUnlocked, switchPalette, unequipSlot } from './save';
 import { ANIM, trySkill, trySwitchPalette, useSubpalette } from './player';
 import { damageEnemy, damagePlayer } from './damage';
 import { $, REDUCED, clamp, lerp, rand } from './util';
@@ -489,7 +489,7 @@ window.__RM_TEST__={TUNE:TUNE,toggleTunePanel:toggleTunePanel,gamepadInfo:gamepa
   acceptedQuest:acceptedQuest,setAcceptedQuest:setAcceptedQuest,
   acceptQuest:acceptQuest,cancelAcceptedQuest:cancelAcceptedQuest,
   departFromTeleporter:departFromTeleporter,tryInteract:tryInteract,
-  openQuestPanel:openQuestPanel,updateInteract:updateInteract,openShop:openShop,renderShop:renderShop,closePanels:closePanels,
+  openQuestPanel:openQuestPanel,updateInteract:updateInteract,openShop:openShop,renderShop:renderShop,openForge:openForge,renderForge:renderForge,enhanceEquipment:enhanceEquipment,enhanceList:enhanceList,derivedStats:derivedStats,currentWeaponAttack:currentWeaponAttack,closePanels:closePanels,
   setTestMode:setTestMode,toggleTestMode:toggleTestMode,
   setSlowMotion:setSlowMotion,toggleSlowMotion:toggleSlowMotion,
   testTimeScale:testTimeScale,TEST_SLOW_SCALE:TEST_SLOW_SCALE,

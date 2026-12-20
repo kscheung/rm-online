@@ -71,15 +71,61 @@ EQUIPMENT_CATALOG.forEach(function(it){EQUIPMENT_BY_ID[it.id]=it});
    加新階級裝備填 tier 就自動有賣價；想調價改呢兩張表。 */
 export var EQUIPMENT_SELL_BASE={weapon:80,head:45,body:60,arm:50,foot:50};
 export var TIER_SELL_MULT={1:1,2:2.5,3:5};
-export function equipmentSellPrice(it){
+export function equipmentSellPrice(it,plus){
   if(!it)return 0;
   if(it.kind==="consumable")
     return it.buyPrice?Math.floor(it.buyPrice/2):0;
   var base=it.kind==="weapon"?EQUIPMENT_SELL_BASE.weapon
     :EQUIPMENT_SELL_BASE[it.slot];
   if(!base)return 0;
-  return Math.floor(base*(TIER_SELL_MULT[it.tier||1]||1));
+  /* 強化賣價每級 +25%，升完唔會賣蝕本到唔敢升 */
+  return Math.floor(base*(TIER_SELL_MULT[it.tier||1]||1)*
+    (1+.25*clampPlus(plus)));
 }
+/* ---------- 強化工房 ----------
+   每件武器 / 裝甲實例 plus 0–3，逐級計：
+   武器三段攻擊每級 +8%（逐級四捨五入，至少 +1）；
+   裝甲主屬性（HP/WE 上限、攻擊%、速度%）每級 +20%
+   （逐級四捨五入，至少 +1），防禦每兩級 +1，
+   Dash 冷卻唔加（避免疊到失衡）。
+   費用跟階級： 一級 200/350/550、二級 400/700/1100
+   （冰原一局約夠升一級，+3 要儲幾局）。 */
+export var ENHANCE_MAX=3;
+export var ENHANCE_COST={1:[200,350,550],2:[400,700,1100],
+  3:[800,1400,2200]};
+export function clampPlus(plus){
+  plus=Math.floor(plus||0);
+  return plus<0?0:plus>ENHANCE_MAX?ENHANCE_MAX:plus;
+}
+export function enhanceCost(it,plus){
+  plus=clampPlus(plus);
+  if(!it||it.kind==="consumable"||plus>=ENHANCE_MAX)return null;
+  var table=ENHANCE_COST[it.tier||1]||ENHANCE_COST[1];
+  return table[plus];
+}
+function grow(v,pct,plus){
+  for(var i=0;i<plus;i++)v=Math.max(v+1,Math.round(v*(1+pct)));
+  return v;
+}
+export function enhancedAttack(it,plus){
+  plus=clampPlus(plus);
+  return (it.attack||[]).map(function(v){return grow(v,.08,plus)});
+}
+export function enhancedStats(it,plus){
+  plus=clampPlus(plus);
+  var out={},src=it.stats||{};
+  ["maxHp","maxWe","atkPct","speedPct"].forEach(function(k){
+    if(src[k])out[k]=grow(src[k],.2,plus);
+  });
+  if(src.def)out.def=src.def+Math.floor(plus/2);
+  if(src.dashCdPct)out.dashCdPct=src.dashCdPct;
+  return out;
+}
+export function plusLabel(plus){
+  plus=clampPlus(plus);
+  return plus>0?" +"+plus:"";
+}
+export function displayName(it,plus){return it.name+plusLabel(plus)}
 export function equipmentInSlot(slot){
   return EQUIPMENT_CATALOG.filter(function(it){return it.slot===slot});
 }

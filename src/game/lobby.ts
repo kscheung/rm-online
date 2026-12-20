@@ -20,12 +20,13 @@ import { SFX } from './audio';
 import { showBanner, spawnBeam, spawnDmgNum, spawnParticles } from './fx';
 import { applyHunterGear, buildHunter } from './characters';
 import { buildGlbPreview } from './glbHunter';
-import { BACKPACK_CAPACITY, EQUIPMENT_BY_ID, EQUIPMENT_CATALOG, SLOT_NAMES, SLOT_ORDER, equipmentInSlot, equipmentSellPrice } from './equipment';
+import { BACKPACK_CAPACITY, ENHANCE_MAX, EQUIPMENT_BY_ID, EQUIPMENT_CATALOG, SLOT_NAMES, SLOT_ORDER, clampPlus, displayName, enhanceCost, enhancedAttack, enhancedStats, equipmentInSlot, equipmentSellPrice, plusLabel } from './equipment';
 import { SKILL_BY_ID, SKILL_CATALOG, WEAPON_TYPES } from './skills';
 import { QUESTS, QUEST_BY_ID, questLockText, questUnlocked } from './quests';
 import { SAVE, SUBPALETTE_KEYS, backpackFull, backpackOver, backpackUsed,
-  buyConsumable, consumableCount, derivedStats, equipInstance, equipmentSellList, equippedInstance,
-  equippedItem, findInstance, itemOwnedCount, paletteWeaponItem, resetSave,
+  buyConsumable, consumableCount, derivedStats, enhanceEquipment, enhanceList,
+  equipInstance, equipmentSellList, equippedInstance,
+  equippedItem, findInstance, itemOwnedCount, paletteWeaponItem, paletteWeaponPlus, resetSave,
   saveAvailable, sellConsumable, sellEquipment, sellPriceOf, setActivePalette, setPaletteSkill,
   setPaletteWeapon, setSubpalette, shopCatalog, skillUnlocked, sortBackpack,
   unequipSlot } from './save';
@@ -55,7 +56,7 @@ export var FACILITIES=[
    enabled:false,status:"籌備中",action:"買賣裝備",x:8.5,z:-7.7,
    theme:0xff8a3d,sign:["裝備商店","EQUIPMENT SHOP"]},
   {id:"forge",name:"裝備強化工房",label:"裝備強化工房",type:"forge",
-   enabled:false,status:"籌備中",action:"強化裝備",x:12.15,z:7.7,
+   enabled:true,action:"強化裝備",x:12.15,z:7.7,
    theme:0xb07dff,sign:["強化工房","ENHANCE FORGE"]},
   {id:"item-shop",name:"補品道具商店",label:"補品道具商店",type:"shop-item",
    enabled:true,action:"買賣補品",x:15.8,z:-7.7,
@@ -1035,6 +1036,7 @@ export function tryInteract(){
   else if(nearFacility.type==="quest")openQuestPanel();
   else if(nearFacility.type==="loadout")openLoadout();
   else if(nearFacility.type==="shop-item")openShop();
+  else if(nearFacility.type==="forge")openForge();
   else if(nearFacility.type==="teleport")return departFromTeleporter();
   else return false;
   return true;
@@ -1158,17 +1160,17 @@ function shopEquipmentRows(){
   if(!list.length)
     return html+"<div class='shop-empty'>背包冇裝備可賣。</div>";
   return html+list.map(function(row){
-    var it=row.item,price=equipmentSellPrice(it);
+    var it=row.item,price=equipmentSellPrice(it,row.plus);
     var kindLine=it.kind==="weapon"
       ?(it.weaponType==="buster"?"手炮":"光劍")+" ・ 攻擊 "+
-        it.attack.join("/")+" ・ "+(it.tier||1)+" 級"
-      :SLOT_NAMES[it.slot]+" ・ "+it.desc+" ・ "+(it.tier||1)+" 級";
+        enhancedAttack(it,row.plus).join("/")+" ・ "+(it.tier||1)+" 級"
+      :SLOT_NAMES[it.slot]+" ・ "+armorStatText(it,row.plus)+" ・ "+(it.tier||1)+" 級";
     var act;
     if(!row.sellable)
       act="<button type='button' class='shop-act sell' disabled>"+
         row.note+"</button>";
     else if(shopPendingSellUid===row.uid)
-      act="<span class='shop-confirm'>賣出「"+it.name+"」？"+
+      act="<span class='shop-confirm'>賣出「"+displayName(it,row.plus)+"」？"+
         "<button type='button' class='shop-act sell' "+
         "data-sellequip-confirm='"+row.uid+"'>✔ 確認 +"+price+
         "</button><button type='button' class='shop-act cancel' "+
@@ -1179,7 +1181,7 @@ function shopEquipmentRows(){
         " 信用點</button>";
     return "<div class='shop-row"+(row.sellable?"":" equipped")+"'>"+
       itemIconSvg(it)+
-      "<div class='shop-main'><b>"+it.name+"</b>"+
+      "<div class='shop-main'><b>"+displayName(it,row.plus)+"</b>"+
       "<small>"+kindLine+"</small></div>"+act+"</div>";
   }).join("");
 }
@@ -1268,6 +1270,116 @@ function bindShopUI(){
   });
 }
 
+
+/* ---------- 強化工房 ----------
+   清單由 save.ts enhanceList() 生成（已裝備 + 預裝 + 背包），
+   逐件顯示而家數值 -> 強化後數值同費用；撳強化變確認列，
+   確認先扣錢（enhanceEquipment 驗證，錢唔夠 / +3 唔扣）。
+   一屏，清單長喺 forgeList 入面捲；手掣 ✕ 確認 / ○ 返回
+   經 input.ts padMenuRoot("forge")。 */
+export var forgeNotice="";
+var forgeNoticeErr=false;
+var forgePendingUid=null;
+export function armorStatText(it,plus){
+  var st=enhancedStats(it,plus),parts=[];
+  if(st.maxHp)parts.push("HP 上限 +"+st.maxHp);
+  if(st.maxWe)parts.push("WE 上限 +"+st.maxWe);
+  if(st.atkPct)parts.push("攻擊力 +"+st.atkPct+"%");
+  if(st.speedPct)parts.push("移動速度 +"+st.speedPct+"%");
+  if(st.def)parts.push("防禦 +"+st.def);
+  if(st.dashCdPct)parts.push("Dash 冷卻 "+st.dashCdPct+"%");
+  return parts.join(" ・ ");
+}
+function forgeValueText(it,plus){
+  return it.kind==="weapon"
+    ?"攻擊 "+enhancedAttack(it,plus).join("/")
+    :armorStatText(it,plus);
+}
+export function openForge(){
+  forgePendingUid=null;
+  forgeNotice="揀一件裝備強化到 +1 至 +3，確認先扣信用點，唔會失敗。武器每級攻擊 +8%，裝甲主屬性 +20%，防禦每兩級 +1。";
+  forgeNoticeErr=false;
+  renderForge();
+  $("forgeScr").classList.remove("hidden");
+  G.uiOpen="forge";SFX.ja();
+}
+export function renderForge(){
+  $("forgeCredits").textContent=SAVE.credits||0;
+  $("creditsNum").textContent=SAVE.credits||0;
+  var list=enhanceList();
+  $("forgeList").innerHTML=list.length?list.map(function(row){
+    var it=row.item,plus=clampPlus(row.plus);
+    var cost=enhanceCost(it,plus);
+    var kindLine=(it.kind==="weapon"
+      ?(it.weaponType==="buster"?"手炮":"光劍")
+      :SLOT_NAMES[it.slot])+" ・ "+(it.tier||1)+" 級 ・ "+row.note;
+    var values=forgeValueText(it,plus)+(cost!==null
+      ?" <b style='color:#7dff8a'>→ +"+(plus+1)+"："+
+        forgeValueText(it,plus+1)+"</b>"
+      :" <b style='color:#ffd83d'>已達最高 +"+ENHANCE_MAX+"</b>");
+    var act;
+    if(cost===null)
+      act="<button type='button' class='shop-act' disabled>MAX +"+
+        ENHANCE_MAX+"</button>";
+    else if(forgePendingUid===row.uid)
+      act="<span class='shop-confirm'>強化「"+displayName(it,plus)+
+        "」去 +"+(plus+1)+"？"+
+        "<button type='button' class='shop-act' "+
+        "data-forge-confirm='"+row.uid+"'>✔ 確認 −"+cost+
+        "</button><button type='button' class='shop-act cancel' "+
+        "data-forge-cancel='1'>✕ 取消</button></span>";
+    else
+      act="<button type='button' class='shop-act' "+
+        "data-forge='"+row.uid+"'"+(SAVE.credits<cost?" disabled":"")+
+        ">🔨 強化 +"+(plus+1)+"<br>−"+cost+" 信用點"+
+        (SAVE.credits<cost?"（唔夠）":"")+"</button>";
+    return "<div class='shop-row'>"+itemIconSvg(it)+
+      "<div class='shop-main'><b>"+displayName(it,plus)+"</b>"+
+      "<small>"+kindLine+"</small><small>"+values+"</small></div>"+
+      act+"</div>";
+  }).join("")
+  :"<div class='shop-empty'>冇裝備可強化。</div>";
+  var n=$("forgeNotice");
+  n.textContent=forgeNotice;
+  n.classList.toggle("err",forgeNoticeErr);
+}
+function bindForgeUI(){
+  $("forgeCloseBtn").addEventListener("click",closePanels);
+  $("forgeList").addEventListener("click",function(ev){
+    var t=ev.target;
+    while(t&&t!==$("forgeList")&&!t.getAttribute("data-forge")&&
+      !t.getAttribute("data-forge-confirm")&&
+      !t.getAttribute("data-forge-cancel"))t=t.parentNode;
+    if(!t||t===$("forgeList"))return;
+    if(t.getAttribute("data-forge-cancel")){
+      forgePendingUid=null;SFX.ja();renderForge();return;
+    }
+    var uid=t.getAttribute("data-forge");
+    if(uid){
+      if(t.disabled)return;
+      forgePendingUid=uid;SFX.ja();renderForge();return;
+    }
+    var confirmUid=t.getAttribute("data-forge-confirm");
+    if(confirmUid){
+      var r=enhanceEquipment(confirmUid);
+      forgePendingUid=null;
+      if(r.ok){
+        forgeNoticeErr=false;SFX.heal();
+        applyEquipment(); /* HP/WE 上限即時跟新數值 */
+        forgeNotice="✔ 「"+r.name+"」強化完成，−"+r.cost+
+          " 信用點（餘額 "+r.credits+"），數值即時生效。";
+      }else{
+        forgeNoticeErr=true;SFX.empty();
+        forgeNotice=r.reason==="no-credits"
+          ?"⚠ 信用點唔夠（要 "+r.cost+"，得 "+r.credits+"），冇扣錢。"
+          :r.reason==="max"?"⚠ 已經 +"+ENHANCE_MAX+" 封頂，冇扣錢。"
+          :"⚠ 強化唔成功，冇扣錢。";
+      }
+      renderForge();
+    }
+  });
+}
+
 /* ---------- quest counter: list -> detail ----------
    列表由 quests.ts registry 生成；加新任務唔使改呢度。 */
 export var selectedQuestId=null;
@@ -1280,6 +1392,7 @@ export function closePanels(){
   $("questScr").classList.add("hidden");
   $("loadoutScr").classList.add("hidden");
   $("shopScr").classList.add("hidden");
+  $("forgeScr").classList.add("hidden");
   G.uiOpen=null;
 }
 function statsLine(){
@@ -1462,12 +1575,12 @@ export function itemIconSvg(it,cls){
 }
 var STAT_LABELS={maxHp:"HP 上限",maxWe:"WE 上限",def:"防禦",
   atkPct:"攻擊力 %",speedPct:"移動速度 %",dashCdPct:"Dash 冷卻 %"};
-function effectRows(it){
+function effectRows(it,plus){
   if(it.kind==="weapon")
     return [["武器種類",WEAPON_TYPES[it.weaponType].name],
       ["普通攻擊",it.weaponType==="buster"
-        ?it.attack.join(" / ")+"（普通/蓄力1/蓄力2）"
-        :it.attack.join(" / ")+"（三段）"],
+        ?enhancedAttack(it,plus).join(" / ")+"（普通/蓄力1/蓄力2）"
+        :enhancedAttack(it,plus).join(" / ")+"（三段）"],
       ["可配技能",SKILL_CATALOG.filter(function(sk){
         return sk.weaponType===it.weaponType}).map(function(sk){
         return sk.name+(skillUnlocked(sk.id)?"":"（未解鎖）")}).join("、")]];
@@ -1482,20 +1595,24 @@ function effectRows(it){
       " 信用點 ・ 賣出 "+sellPriceOf(it)+" 信用點"]);
     return rows;
   }
-  var rows=[];
-  for(var k in STAT_LABELS)if(it.stats&&it.stats[k])
-    rows.push([STAT_LABELS[k],(it.stats[k]>0?"+":"")+it.stats[k]]);
+  var rows=[],st=enhancedStats(it,plus);
+  for(var k in STAT_LABELS)if(st[k])
+    rows.push([STAT_LABELS[k],(st[k]>0?"+":"")+st[k]]);
+  if(clampPlus(plus)>0)rows.push(["強化等級","+"+clampPlus(plus)+
+    "（工房強化）"]);
   return rows;
 }
 /* 同部位已裝備嗰件做數值比較：升綠跌紅（Dash 冷卻越低越好） */
-function compareRows(it){
+function compareRows(it,plus){
   if(it.kind!=="armor")return "";
-  var eq=equippedItem(it.slot);
-  if(!eq||eq.id===it.id)return "";
+  var eq=equippedItem(it.slot),eqInst=equippedInstance(it.slot);
+  if(!eq)return "";
+  var aStats=enhancedStats(it,plus),
+    bStats=enhancedStats(eq,eqInst?eqInst.plus:0);
   var rows="";
   {
     for(var k in STAT_LABELS){
-      var a=(it.stats&&it.stats[k])||0,b=(eq.stats&&eq.stats[k])||0;
+      var a=aStats[k]||0,b=bStats[k]||0;
       if(!a&&!b)continue;
       var diff=a-b,good=k==="dashCdPct"?diff<0:diff>0,bad=k==="dashCdPct"?diff>0:diff<0;
       rows+="<div class='bp-cmp-row'><span>"+STAT_LABELS[k]+"</span><b class='"+
@@ -1503,7 +1620,7 @@ function compareRows(it){
         (diff?"（"+(diff>0?"+":"")+diff+"）":"")+"</b></div>";
     }
   }
-  return "<div class='bp-cmp'><div class='bp-cmp-title'>同已裝備「"+eq.name+"」比較</div>"+rows+"</div>";
+  return "<div class='bp-cmp'><div class='bp-cmp-title'>同已裝備「"+displayName(eq,eqInst?eqInst.plus:0)+"」比較</div>"+rows+"</div>";
 }
 /* ---------- 角色 3D 預覽 ----------
    用 buildHunter 骨架模型（同戰鬥共用 builder），獨立 renderer
@@ -1593,13 +1710,13 @@ function charPaletteHtml(idx){
   }
   return "<button class='bp-eqslot filled"+(sel?" sel":"")+
     (idx===SAVE.activePalette?" active":"")+
-    "' data-palslot='"+idx+"' title='"+w.name+"'>"+
+    "' data-palslot='"+idx+"' title='"+displayName(w,paletteWeaponPlus(idx))+"'>"+
     itemIconSvg(w)+
-    "<span class='bp-eqslot-name'>"+w.name+"</span>"+
+    "<span class='bp-eqslot-name'>"+displayName(w,paletteWeaponPlus(idx))+"</span>"+
     "<span class='bp-eqslot-tag'>"+tag+"</span></button>";
 }
 function charSlotHtml(slot){
-  var it=equippedItem(slot);
+  var it=equippedItem(slot),eqInst=equippedInstance(slot);
   var sel=bpSelected&&bpSelected.type==="equip"&&bpSelected.slot===slot;
   if(!it){
     var ghost=equipmentInSlot(slot)[0];
@@ -1609,9 +1726,9 @@ function charSlotHtml(slot){
       "<span class='bp-eqslot-name'>"+SLOT_NAMES[slot]+"</span></button>";
   }
   return "<button class='bp-eqslot filled"+(sel?" sel":"")+
-    "' data-eqslot='"+slot+"' title='"+it.name+"'>"+
+    "' data-eqslot='"+slot+"' title='"+displayName(it,eqInst?eqInst.plus:0)+"'>"+
     itemIconSvg(it)+
-    "<span class='bp-eqslot-name'>"+it.name+"</span>"+
+    "<span class='bp-eqslot-name'>"+displayName(it,eqInst?eqInst.plus:0)+"</span>"+
     "<span class='bp-eqslot-tag'>"+SLOT_NAMES[slot]+"</span></button>";
 }
 export function renderLoadout(){
@@ -1650,9 +1767,9 @@ export function renderLoadout(){
     var it=EQUIPMENT_BY_ID[inst.id];
     var sel=bpSelected&&bpSelected.type==="bag"&&bpSelected.uid===inst.uid;
     return "<button class='bp-cell"+(sel?" sel":"")+
-      "' data-bpuid='"+inst.uid+"' title='"+it.name+"'>"+
+      "' data-bpuid='"+inst.uid+"' title='"+displayName(it,inst.plus)+"'>"+
       itemIconSvg(it)+
-      "<span class='bp-cell-name'>"+it.name+"</span>"+
+      "<span class='bp-cell-name'>"+displayName(it,inst.plus)+"</span>"+
       (it.kind==="consumable"&&inst.qty>1
         ?"<span class='bp-qty'>x"+inst.qty+"</span>":"")+
       "</button>";
@@ -1683,7 +1800,7 @@ function renderPaletteSetup(){
       (setupPick&&setupPick.type==="weapon"&&setupPick.palette===i?" sel":"")+
       "' data-setup-weapon='"+i+"' title='Palette "+(i+1)+" 預裝武器'>"+
       (w?itemIconSvg(w,"bp-ic small"):"<span class='pal-set-emptyic'>—</span>")+
-      "<span class='pal-set-name'>"+(w?w.name:"未預裝")+"</span>"+
+      "<span class='pal-set-name'>"+(w?displayName(w,paletteWeaponPlus(i)):"未預裝")+"</span>"+
       "<span class='pal-set-tag'>P"+(i+1)+(i===SAVE.activePalette?" ・ 使用中":"")+
       (w?" ・ "+WEAPON_TYPES[w.weaponType].name:"")+"</span></button>";
     var skillCells=pal.skills.map(function(sid,j){
@@ -1719,8 +1836,8 @@ function pickerHtml(){
     var opts=bagWeapons.map(function(inst){
       var it=EQUIPMENT_BY_ID[inst.id];
       return "<button class='pick-row' data-pick-weapon='"+inst.uid+"'>"+
-        itemIconSvg(it,"bp-ic small")+"<span><b>"+it.name+"</b><small>"+
-        WEAPON_TYPES[it.weaponType].name+" ・ 普攻 "+it.attack.join("/")+
+        itemIconSvg(it,"bp-ic small")+"<span><b>"+displayName(it,inst.plus)+"</b><small>"+
+        WEAPON_TYPES[it.weaponType].name+" ・ 普攻 "+enhancedAttack(it,inst.plus).join("/")+
         "</small></span></button>";
     }).join("");
     return "<div class='bp-detail-name'>Palette "+(pick.palette+1)+" 預裝武器</div>"+
@@ -1815,7 +1932,7 @@ function renderDetail(){
     return;
   }
   var it=ctx.it,inst=ctx.inst;
-  var eff=effectRows(it).map(function(r){
+  var eff=effectRows(it,inst.plus).map(function(r){
     return "<div class='bp-cmp-row'><span>"+r[0]+"</span><b>"+r[1]+"</b></div>";
   }).join("");
   var qtyRow=it.kind==="consumable"
@@ -1872,7 +1989,7 @@ function renderDetail(){
     "<div class='bp-detail-desc'>"+it.desc+"</div>"+
     "<div class='bp-cmp'>"+eff+qtyRow+
     "<div class='bp-cmp-row'><span>來源</span><b>"+it.source+"</b></div></div>"+
-    (ctx.where==="bag"?compareRows(it):"")+
+    (ctx.where==="bag"?compareRows(it,inst.plus):"")+
     action;
 }
 function bindLoadoutEvents(){
@@ -2022,6 +2139,7 @@ export function bindLobbyUI(){
   $("questBackBtn").addEventListener("click",renderQuestList);
   $("questCancelBtn").addEventListener("click",closePanels);
   bindShopUI();
+  bindForgeUI();
   $("loadoutCloseBtn").addEventListener("click",closePanels);
   Array.prototype.forEach.call(document.querySelectorAll("[data-lopage]"),function(b){
     b.addEventListener("click",function(){

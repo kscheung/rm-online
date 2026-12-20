@@ -1,6 +1,7 @@
 // @ts-nocheck
 // 由單檔 prototype 機械拆分而來，行為與原版一致；型別逐步補上。
-import { SAVE, SUBPALETTE_KEYS, consumableCount, currentPalette, currentWeaponItem, paletteWeaponItem } from './save';
+import { displayName } from './equipment';
+import { SAVE, SUBPALETTE_KEYS, consumableCount, currentPalette, currentWeaponItem, paletteWeaponItem, paletteWeaponPlus } from './save';
 import { EQUIPMENT_BY_ID } from './equipment';
 import { SKILL_BY_ID, WEAPON_TYPES } from './skills';
 import { G, P, enemies } from './state';
@@ -99,7 +100,7 @@ export function renderPaletteBar(){
     pal.skills.map(function(sid){
       var sk=sid&&SKILL_BY_ID[sid];return sk?((G.testMode||P.we>=sk.cost)?1:0):"-";
     }).join("")+"|"+
-    SAVE.palettes.map(function(p){return p.weapon?p.weapon.id:"-"}).join(",")+"|"+
+    SAVE.palettes.map(function(p){return p.weapon?p.weapon.id+"+"+(p.weapon.plus||0):"-"}).join(",")+"|"+
     SAVE.subpalette.map(function(id){
       return id?id+":"+consumableCount(id):"-"}).join(",")+"|sel"+(G.padConnected?G.padItemSel:-1)+"|"+G.mode+"|"+(G.testMode?"test":"");
   if(sig===paletteSig)return;
@@ -108,13 +109,13 @@ export function renderPaletteBar(){
     var pw=paletteWeaponItem(i);
     return "<button class='pal-group"+(i===SAVE.activePalette?" on":"")+
       (pw?"":" empty")+"' data-palette='"+i+"' title='Palette "+(i+1)+
-      (pw?" ・ "+pw.name:"（未預裝武器）")+"'>"+
+      (pw?" ・ "+displayName(pw,paletteWeaponPlus(i)):"（未預裝武器）")+"'>"+
       "<span class='pal-group-num'>"+(i+1)+"</span>"+
       "<span class='pal-group-ic'>"+(pw?pw.icon:"—")+"</span></button>";
   }).join("");
   var weaponHtml="<div class='pal-weapon' title='目前武器（Tab/Z/滾輪切換 palette）'>"+
     "<div class='pal-weapon-ic'>"+(w?w.icon:"—")+"</div>"+
-    "<div class='pal-weapon-nm'>"+(w?w.name:"冇武器")+"</div>"+
+    "<div class='pal-weapon-nm'>"+(w?displayName(w,paletteWeaponPlus(null)):"冇武器")+"</div>"+
     "<div class='pal-weapon-type'>"+(w?WEAPON_TYPES[w.weaponType].name+" ・ 左鍵普攻":"")+"</div></div>";
   var skillsHtml=pal.skills.map(function(sid,i){
     var sk=sid&&SKILL_BY_ID[sid];

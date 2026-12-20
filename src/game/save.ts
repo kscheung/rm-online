@@ -1,6 +1,6 @@
 // @ts-nocheck
 /* ================= SAVE / BACKPACK / PALETTE / DROPS =================
-   localStorage 存檔（v5，武器 palette + 信用點）：
+   localStorage 存檔（v6，武器 palette + 信用點 + 強化等級）：
    - items：背包實例陣列，每個實例佔一格。武器 / 裝甲逐件一個
      實例（重複件各自佔格）；補品同款重疊帶 qty，上限 stackLimit。
    - equipped：{head/body/arm/foot: 實例|null} 已裝備裝甲，
@@ -21,17 +21,18 @@
    背包容量 BACKPACK_CAPACITY：掉落入庫永遠成功，超格照入庫
    （UI 警示），唔會唔見物品；卸下裝甲 / 武器如果背包已滿就
    唔俾卸（UI 講明）。
-   舊存檔自動 migrate 做 v5（v4 只係冇 credits，補起始金額）：
+   舊存檔自動 migrate 做 v6（v5 冇 plus 補 0；v4 再補起始信用點）：
    - v3（實例制，冰/電係特殊武器裝備）、v2 / v1（數量制）：
      冰/電轉技能解鎖狀態，俾返基本手炮 + 基本光劍預裝入
      palette 1 / 2（技能預配好），裝甲、膠囊、完成次數保留，
      subpalette 預設膠囊入第一格。
    嵌入式預覽可能封 localStorage：try/catch，封咗用記憶體存檔。 */
-import { BACKPACK_CAPACITY, EQUIPMENT_BY_ID, EQUIPMENT_CATALOG,
-  SLOT_NAMES, SLOT_ORDER, equipmentSellPrice } from './equipment';
+import { BACKPACK_CAPACITY, ENHANCE_MAX, EQUIPMENT_BY_ID, EQUIPMENT_CATALOG,
+  SLOT_NAMES, SLOT_ORDER, clampPlus, displayName, enhanceCost,
+  enhancedAttack, enhancedStats, equipmentSellPrice } from './equipment';
 import { SKILL_BY_ID, SKILL_CATALOG } from './skills';
 
-var SAVE_KEY="rm-online-save-v1"; /* key 名保留，入面格式升 v5 */
+var SAVE_KEY="rm-online-save-v1"; /* key 名保留，入面格式升 v6 */
 /* 信用點經濟（暫時數字，改呢度就得）：
    起始 500；冰原全清（21 小怪+Boss）收入 398–518（視評級），
    熔爐必經約 590–700、全清最高約 900。修復膠囊 60 / 能源
@@ -48,6 +49,7 @@ function newInstance(save,itemId,qty){
   var it=EQUIPMENT_BY_ID[itemId];
   var inst={uid:makeUid(save),id:itemId};
   if(it&&it.kind==="consumable")inst.qty=qty||1;
+  else inst.plus=0; /* 強化等級跟實例走（工房 +1 至 +3） */
   return inst;
 }
 function emptyPalettes(){
@@ -62,7 +64,7 @@ function defaultSkillsUnlocked(){
   return u;
 }
 function defaultSave(){
-  var d={version:5,items:[],equipped:{},palettes:emptyPalettes(),
+  var d={version:6,items:[],equipped:{},palettes:emptyPalettes(),
     activePalette:0,subpalette:["capsule","energy-capsule",null,null,null],
     skillsUnlocked:defaultSkillsUnlocked(),credits:STARTING_CREDITS,
     questClears:{},clears:0,quests:0,nextUid:1};
@@ -96,7 +98,7 @@ function cleanSkills(d,palette){
 }
 function sanitize(s){
   if(!s||typeof s!=="object")return defaultSave();
-  if(s.version===4||s.version===5)return sanitizeV4(s);
+  if(s.version===4||s.version===5||s.version===6)return sanitizeV4(s);
   return migrateLegacy(s);
 }
 function sanitizeV4(s){
@@ -119,6 +121,7 @@ function sanitizeV4(s){
       ?raw.uid:makeUid(d);
     seen[uid]=true;
     var inst={uid:uid,id:it.id};
+    if(it.kind!=="consumable")inst.plus=clampPlus(raw.plus);
     if(it.kind==="consumable")
       inst.qty=Math.max(1,Math.min(it.stackLimit||99,
         Math.floor(raw.qty||1)));
@@ -228,7 +231,7 @@ export function loadSave(){
     if(raw){
       var parsed=JSON.parse(raw);
       SAVE=sanitize(parsed);
-      if(parsed.version!==5)persistSave();
+      if(parsed.version!==6)persistSave();
     }
   }catch(e){saveAvailable=false}
   return SAVE;
@@ -340,9 +343,9 @@ export function consumableCount(itemId){
 export function derivedStats(){
   var st={maxHp:100,maxWe:100,def:0,atkMult:1,speedMult:1,dashCdMult:1};
   SLOT_ORDER.forEach(function(slot){
-    var it=equippedItem(slot);
+    var inst=SAVE.equipped[slot],it=equippedItem(slot);
     if(!it||it.kind!=="armor"||!it.stats)return;
-    var s=it.stats;
+    var s=enhancedStats(it,inst?inst.plus:0);
     if(s.maxHp)st.maxHp+=s.maxHp;
     if(s.maxWe)st.maxWe+=s.maxWe;
     if(s.def)st.def+=s.def;
@@ -360,6 +363,16 @@ export function paletteWeaponItem(idx){
   return p&&p.weapon?EQUIPMENT_BY_ID[p.weapon.id]:null;
 }
 export function currentWeaponItem(){return paletteWeaponItem(null)}
+/* 當前武器強化後攻擊三段（普攻傷害用，唔好直接讀 catalog attack） */
+export function currentWeaponAttack(){
+  var pal=currentPalette(),it=paletteWeaponItem(null);
+  if(!it)return null;
+  return enhancedAttack(it,pal.weapon?pal.weapon.plus:0);
+}
+export function paletteWeaponPlus(idx){
+  var p=SAVE.palettes[idx==null?SAVE.activePalette:idx];
+  return p&&p.weapon?clampPlus(p.weapon.plus):0;
+}
 /* 切換去下一組有武器嘅 palette（dir 1 / -1），回傳新 index */
 export function switchPalette(dir){
   for(var step=1;step<=PALETTE_COUNT;step++){
@@ -622,11 +635,11 @@ export function sellEquipment(uid){
       SAVE.palettes.filter(function(pal){return pal.weapon}).length;
     if(weapons<=1)return {ok:false,reason:"last-weapon"};
   }
-  var gain=equipmentSellPrice(it);
+  var gain=equipmentSellPrice(it,inst.plus);
   SAVE.items.splice(idx,1);
   SAVE.credits+=gain;
   persistSave();
-  return {ok:true,uid:uid,itemId:it.id,name:it.name,gain:gain,
+  return {ok:true,uid:uid,itemId:it.id,name:displayName(it,inst.plus),gain:gain,
     credits:SAVE.credits,used:backpackUsed()};
 }
 /* 商店賣出清單用：背包裝備（可賣）+ 已裝備 / 已預裝（灰色
@@ -636,19 +649,78 @@ export function equipmentSellList(){
   SAVE.items.forEach(function(inst){
     var it=EQUIPMENT_BY_ID[inst.id];
     if(it&&it.kind!=="consumable")
-      out.push({uid:inst.uid,item:it,sellable:true,note:""});
+      out.push({uid:inst.uid,item:it,plus:clampPlus(inst.plus),
+        sellable:true,note:""});
   });
   SLOT_ORDER.forEach(function(sl){
     var inst=SAVE.equipped[sl];
     if(inst)out.push({uid:inst.uid,item:EQUIPMENT_BY_ID[inst.id],
-      sellable:false,note:"已裝備 ・ 唔可以賣"});
+      plus:clampPlus(inst.plus),sellable:false,note:"已裝備 ・ 唔可以賣"});
   });
   SAVE.palettes.forEach(function(pal,i){
     if(pal.weapon)out.push({uid:pal.weapon.uid,
-      item:EQUIPMENT_BY_ID[pal.weapon.id],sellable:false,
+      item:EQUIPMENT_BY_ID[pal.weapon.id],plus:clampPlus(pal.weapon.plus),
+      sellable:false,
       note:"已預裝 Palette "+(i+1)+" ・ 唔可以賣"});
   });
   return out;
+}
+/* ---------- 強化工房 ----------
+   清單：已裝備裝甲 + palette 預裝武器 + 背包裝備，逐件實例。
+   強化先驗證（實例 / +3 封頂 / 信用點）先扣錢，失敗唔扣。 */
+export function findAnyInstance(uid){
+  var inst=findInstance(uid);
+  if(inst)return {inst:inst,where:"bag",note:"背包"};
+  for(var i=0;i<SLOT_ORDER.length;i++){
+    var eq=SAVE.equipped[SLOT_ORDER[i]];
+    if(eq&&eq.uid===uid)return {inst:eq,where:"equip",
+      note:"已裝備 ・ "+SLOT_NAMES[SLOT_ORDER[i]]};
+  }
+  for(var j=0;j<SAVE.palettes.length;j++){
+    var w=SAVE.palettes[j].weapon;
+    if(w&&w.uid===uid)return {inst:w,where:"palette",
+      note:"已預裝 Palette "+(j+1)};
+  }
+  return null;
+}
+export function enhanceList(){
+  var out=[];
+  SLOT_ORDER.forEach(function(sl){
+    var inst=SAVE.equipped[sl];
+    if(inst)out.push({uid:inst.uid,item:EQUIPMENT_BY_ID[inst.id],
+      plus:clampPlus(inst.plus),note:"已裝備 ・ "+SLOT_NAMES[sl]});
+  });
+  SAVE.palettes.forEach(function(pal,i){
+    if(pal.weapon)out.push({uid:pal.weapon.uid,
+      item:EQUIPMENT_BY_ID[pal.weapon.id],
+      plus:clampPlus(pal.weapon.plus),note:"已預裝 Palette "+(i+1)});
+  });
+  SAVE.items.forEach(function(inst){
+    var it=EQUIPMENT_BY_ID[inst.id];
+    if(it&&it.kind!=="consumable")
+      out.push({uid:inst.uid,item:it,plus:clampPlus(inst.plus),
+        note:"背包"});
+  });
+  return out;
+}
+export function enhanceEquipment(uid){
+  var found=findAnyInstance(uid);
+  if(!found)return {ok:false,reason:"not-found"};
+  var inst=found.inst,it=EQUIPMENT_BY_ID[inst.id];
+  if(!it||it.kind==="consumable")
+    return {ok:false,reason:"not-equipment"};
+  inst.plus=clampPlus(inst.plus);
+  if(inst.plus>=ENHANCE_MAX)
+    return {ok:false,reason:"max",plus:inst.plus};
+  var cost=enhanceCost(it,inst.plus);
+  if(SAVE.credits<cost)
+    return {ok:false,reason:"no-credits",cost:cost,
+      credits:SAVE.credits,plus:inst.plus};
+  SAVE.credits-=cost;
+  inst.plus++;
+  persistSave();
+  return {ok:true,uid:uid,itemId:it.id,name:displayName(it,inst.plus),
+    plus:inst.plus,cost:cost,credits:SAVE.credits};
 }
 /* 任務結算發信用點：擊殺（唔計 Boss 本身）× perKill +
    Boss 獎金 + 評級獎金；失敗只有擊殺半額，冇 Boss / 評級。

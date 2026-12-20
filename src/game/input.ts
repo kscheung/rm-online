@@ -287,6 +287,7 @@ function padMenuRoot(){
   if(G.mapOpen)return $("fullMapScr");
   if(G.uiOpen==="quest")return $("questScr");
   if(G.uiOpen==="shop")return $("shopScr");
+  if(G.uiOpen==="forge")return $("forgeScr");
   if(G.uiOpen==="loadout")return $("loadoutScr");
   if(G.mode==="title")return $("titleScr");
   if(G.mode==="paused")return $("pauseScr");
@@ -322,7 +323,7 @@ function padCurrentFocus(root,list){
 }
 function padPreferred(root,list){
   var ids=["startBtn","resumeBtn","questGoBtn","endLobbyBtn",
-    "shopCloseBtn","loadoutCloseBtn","fullMapClose"];
+    "shopCloseBtn","forgeCloseBtn","loadoutCloseBtn","fullMapClose"];
   /* 任務列表未入詳情：先揀第一個可接任務，唔好跳去離開櫃台 */
   if(root.id==="questScr"&&!$("questListView").classList.contains("hidden")){
     var q=root.querySelector("[data-quest]:not([disabled])");
