@@ -14,8 +14,8 @@ import { OUTLINE_MAT, box, cone, cyl, glowMat, part, sph, toon } from './scene';
                                                         ├ armL（shoulder）─ elL ─ wristL（光劍）
                                                         └ armR（shoulder）─ elR ─ wristR（手炮）
    方向約定：角色 forward = +Z（ry=0 面向 +Z，forward=(sin ry, cos ry)）。
-   手炮炮管/劍刃 built pointing +Z 再繞 X 轉 +90° 貼住前臂軸：
-   手臂垂低時指向下，舉臂向前（rotation.x=-90°）時正對前方。
+   手炮炮管 built pointing +Z 再繞 X 轉 +90° 貼住前臂軸（取代前臂）；
+   光劍唔同：手握劍柄，劍刃 +Z 向前（拇指側）、垂直前臂（90°）。
    裝備換色換件：gear overlay 件預先砌喺正確關節、預設隱藏，
    applyHunterGear() 按已裝備物品開關 + 染 catalog color；
    戰鬥模型同背包預覽共用呢個 builder，唔好分叉。 */
@@ -25,12 +25,21 @@ import { OUTLINE_MAT, box, cone, cyl, glowMat, part, sph, toon } from './scene';
    GLB 版 glbHunter.ts 按手骨世界方向計 quaternion）。 */
 export function buildSaberHilt(){
   var hilt=new THREE.Group();var refs={};
+  /* grp 原點 = 掌心。黑色劍柄最初原長 .34（尾 z=-.17、頭
+     z=.17），黃色 guard z=.135..205，劍刃基部 z=.205。
+     唔係長度問題，係內外位置：成把劍由 caller 沿掌心法線
+     向掌內移（手指包住嗰邊），唔好浮喺手背外側。 */
   part(hilt,cyl(.065,.075,.34,10),0x33415e,0,0,0,{rx:Math.PI/2});
-  part(hilt,cyl(.1,.1,.07,10),YELLOW,0,0,.2,{rx:Math.PI/2});       /* guard ring */
-  var blade=part(hilt,cyl(.012,.07,1.55,8),0x51ff8a,0,0,.98,{rx:Math.PI/2,mat:glowMat(0x51ff8a,.92),outline:false,shadow:false});
-  blade.visible=false;refs.blade=blade;
-  var bladeCore=part(hilt,cyl(.006,.032,1.5,6),0xffffff,0,0,.96,{rx:Math.PI/2,mat:glowMat(0xffffff,.95),outline:false,shadow:false});
-  bladeCore.visible=false;refs.bladeCore=bladeCore;
+  part(hilt,cyl(.1,.1,.07,10),YELLOW,0,0,.17,{rx:Math.PI/2});     /* guard ring */
+  /* 能量劍刃常駐（持劍 palette 就見到，唔係揮劍先出）：色外層
+     尖端收窄 + 白芯 + 半透明光暈，簡樸冇裝飾。劍刃色跟武器
+     color（applyHunterGear 染色），白芯固定。 */
+  var bladeGlow=part(hilt,cyl(.02,.115,1.65,10),0x19e8ff,0,0,1.03,{rx:Math.PI/2,mat:glowMat(0x19e8ff,.28),outline:false,shadow:false});
+  refs.bladeGlow=bladeGlow;
+  var blade=part(hilt,cyl(.012,.07,1.62,10),0x19e8ff,0,0,1.015,{rx:Math.PI/2,mat:glowMat(0x19e8ff,.92),outline:false,shadow:false});
+  refs.blade=blade;
+  var bladeCore=part(hilt,cyl(.006,.032,1.575,8),0xffffff,0,0,.9925,{rx:Math.PI/2,mat:glowMat(0xffffff,.95),outline:false,shadow:false});
+  refs.bladeCore=bladeCore;
   return {grp:hilt,refs:refs};
 }
 export function buildBuster(){
@@ -194,9 +203,12 @@ export function buildHunter(){
   var aL=arm(-1);refs.armL=aL.sh;refs.elL=aL.el;refs.wristL=aL.wr;
   part(aL.wr,sph(.17,12,10),WHITE,0,-.06,0);                       /* fist */
   var saber=buildSaberHilt();var hilt=saber.grp;
-  hilt.position.set(0,-.08,.04);aL.wr.add(hilt);refs.hilt=hilt;
-  hilt.rotation.x=Math.PI/2; /* blade +Z -> 沿前臂，舉臂時正對前方 */
-  refs.blade=saber.refs.blade;refs.bladeCore=saber.refs.bladeCore;
+  hilt.position.set(.11,-.06,0);aL.wr.add(hilt);refs.hilt=hilt; /* 左手掌心向身（+X）：成把劍向掌內移 .11 入 fist，唔浮喺手背外側，同 GLB 版 grip90 同一約定 */
+  /* 光劍手握 90°：劍柄喺拳頭，劍刃 +Z 向前由拇指側伸出、
+     垂直前臂（前臂垂低係 -Y），唔係沿前臂延伸、唔係手背側
+     向上；同 GLB 版 grip90 同一約定，唔使轉 */
+  hilt.rotation.x=0;
+  refs.blade=saber.refs.blade;refs.bladeCore=saber.refs.bladeCore;refs.bladeGlow=saber.refs.bladeGlow;
   var aR=arm(1);refs.armR=aR.sh;refs.elR=aR.el;refs.wristR=aR.wr;
   var busterBuilt=buildBuster();var buster=busterBuilt.grp;
   buster.position.set(0,-.02,0);aR.wr.add(buster);refs.buster=buster;
@@ -228,7 +240,15 @@ export function applyHunterGear(built,gear){
   slot("arm",gear.arm,["armL","armR"],["armL","armR"]);
   slot("foot",gear.foot,["footL","footR"],["footL","footR"]);
   var w=gear.weapon;
-  if(w&&w.weaponType==="saber")r.blade.material.color.setHex(w.color);
+  /* 劍刃跟 palette 顯示：光劍常駐劍刃，換手炮收起（程序/GLB 共用） */
+  var isSaber=!!(w&&w.weaponType==="saber");
+  if(r.hilt)r.hilt.visible=isSaber;
+  if(r.blade)r.blade.visible=isSaber;
+  if(r.bladeCore)r.bladeCore.visible=isSaber;
+  if(r.bladeGlow)r.bladeGlow.visible=isSaber;
+  if(r.buster&&!r.isGlb)r.buster.visible=!isSaber;
+  if(isSaber){r.blade.material.color.setHex(w.color);
+    if(r.bladeGlow)r.bladeGlow.material.color.setHex(w.color)}
   if(w&&w.weaponType==="buster")r.busterRing.material.color.setHex(w.color);
 }
 

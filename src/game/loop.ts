@@ -19,7 +19,7 @@ import { EQUIPMENT_CATALOG } from './equipment';
 import { SKILL_CATALOG } from './skills';
 import { QUESTS } from './quests';
 import { SAVE, awardQuestCredits, buyConsumable, consumeItem, currentPalette, currentWeaponAttack, currentWeaponItem, derivedStats, enhanceEquipment, enhanceList, equipInstance, grantItem, setPaletteSkill, setPaletteWeapon, sellConsumable, sellEquipment, setSubpalette, skillUnlocked, switchPalette, unequipSlot } from './save';
-import { ANIM, trySkill, trySwitchPalette, useSubpalette } from './player';
+import { ANIM, SABER_DUR, normalAttackDown, tryDash, tryJump, trySaber, trySkill, trySwitchPalette, useSubpalette } from './player';
 import { damageEnemy, damagePlayer } from './damage';
 import { $, REDUCED, clamp, lerp, rand } from './util';
 import { TUNE, toggleTunePanel } from './tune';
@@ -483,6 +483,7 @@ window.__RM_TEST__={TUNE:TUNE,toggleTunePanel:toggleTunePanel,gamepadInfo:gamepa
   SKILL_CATALOG:SKILL_CATALOG,currentPalette:currentPalette,
   currentWeaponItem:currentWeaponItem,switchPalette:switchPalette,
   trySwitchPalette:trySwitchPalette,trySkill:trySkill,useSubpalette:useSubpalette,
+  trySaber:trySaber,tryDash:tryDash,tryJump:tryJump,normalAttackDown:normalAttackDown,SABER_DUR:SABER_DUR,
   setPaletteWeapon:setPaletteWeapon,setPaletteSkill:setPaletteSkill,
   setSubpalette:setSubpalette,skillUnlocked:skillUnlocked,
   enterLobby:enterLobby,startQuest:startQuest,resetToTitle:resetToTitle,currentQuest:currentQuest,

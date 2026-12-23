@@ -1670,6 +1670,7 @@ function renderPreview(){
     if(gr.buster)gr.buster.visible=!(w&&w.weaponType==="saber");
     if(gr.hilt)gr.hilt.visible=!!(w&&w.weaponType==="saber");
     if(gr.blade)gr.blade.visible=gr.bladeCore.visible=!!(w&&w.weaponType==="saber");
+    if(gr.bladeGlow)gr.bladeGlow.visible=!!(w&&w.weaponType==="saber");
     pv.glbHunter.poseIdle();
     pv.renderer.render(pv.scene,pv.cam);
     return;
@@ -1681,6 +1682,7 @@ function renderPreview(){
   /* 預覽 pose：微微側身，劍 palette 顯示劍刃，手炮 palette 舉炮 */
   var r=pv.hunter.refs;
   r.blade.visible=r.bladeCore.visible=!!(w&&w.weaponType==="saber");
+  if(r.bladeGlow)r.bladeGlow.visible=!!(w&&w.weaponType==="saber");
   r.armL.rotation.x=w&&w.weaponType==="saber"?-.9:.08;
   r.armL.rotation.z=.18;r.elL.rotation.x=-.25;
   r.armR.rotation.x=w&&w.weaponType==="buster"?-1.15:-.08;

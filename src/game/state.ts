@@ -41,6 +41,7 @@ export var P={
   x:0,y:0,z:14,vx:0,vy:0,vz:0,ry:Math.PI,hp:100,maxHp:100,we:100,maxWe:100,tanks:2,
   grounded:true,dashT:0,dashCd:0,dashDx:0,dashDz:0,airDashed:false,iframes:0,hurtT:0,
   charging:false,chargeT:0,chargeLv:0,chargePinged:0,saberStage:0,saberT:0,saberCd:0,attackAnimT:0,
+  saberDur:0,saberRy:0,saberBuffer:false,saberAir:false, /* 揮劍硬值：總時長/鎖定面向/連擊緩衝/空中起手 */
   runPhase:0,dead:false,healT:0,def:0,atkMult:1,speedMult:1,dashCdMult:1
 };
 export var enemies=[];
@@ -115,7 +116,12 @@ export function clearQuestScene(keepLevel){
   G.bossSpawned=false;G.wave=0;G.clearT=0;G.lockTarget=null;G.autoAim=false;G.autoAimTarget=null;
   G.shake=0;G.hitstop=0;
   P.charging=false;P.chargeT=0;P.chargeLv=0;P.saberT=0;P.dashT=0;
+  /* 成把光劍收起（劍柄+劍刃+白芯+光暈）：之前漏 bladeGlow，
+     結算畫面剩低半透明光暈劍冇白芯。返大廳/開任務 applyEquipment
+     -> refreshHeroGear 會按 palette 顯示返。 */
+  if(hero.refs.hilt)hero.refs.hilt.visible=false;
   hero.refs.blade.visible=false;hero.refs.bladeCore.visible=false;
+  if(hero.refs.bladeGlow)hero.refs.bladeGlow.visible=false;
   hero.refs.chargeOrb.visible=false;hero.refs.chargeHalo.visible=false;
   var crossEl=$("cross");if(crossEl)crossEl.classList.remove("hot");
   heroMats.forEach(function(m){m.emissive.setHex(0x000000)});
@@ -174,7 +180,7 @@ export function enterLobby(acceptedQuestId){
   if(document.pointerLockElement)document.exitPointerLock();
   /* 西端傳送台出生，面向東望中央大道（北排左資訊、中櫃台、右傳送點） */
   P.x=-21.5;P.y=0;P.z=0;P.vx=P.vy=P.vz=0;P.ry=Math.PI/2;P.tanks=2;
-  P.charging=false;P.chargeT=0;P.saberStage=0;P.saberCd=0;P.dashCd=0;
+  P.charging=false;P.chargeT=0;P.saberStage=0;P.saberCd=0;P.saberT=0;P.saberBuffer=false;P.dashCd=0;
   P.iframes=0;P.dead=false;P.hurtT=0;P.healT=0;
   G.camYaw=-Math.PI/2;G.camPitch=.3;G.shake=0;G.hitstop=0;G.lockTarget=null;G.autoAim=false;G.autoAimTarget=null;
   hero.grp.visible=true;hero.grp.rotation.set(0,P.ry,0);
@@ -237,7 +243,7 @@ export function resetToTitle(){
 export function resetGame(){
   clearQuestScene(true);
   P.x=LEVEL.spawn.x;P.y=0;P.z=LEVEL.spawn.z;P.vx=P.vy=P.vz=0;P.ry=Math.PI;P.tanks=2;applyEquipment(true);
-  P.charging=false;P.chargeT=0;P.saberStage=0;P.saberCd=0;P.dashCd=0;P.iframes=0;P.dead=false;P.hurtT=0;
+  P.charging=false;P.chargeT=0;P.saberStage=0;P.saberCd=0;P.saberT=0;P.saberBuffer=false;P.dashCd=0;P.iframes=0;P.dead=false;P.hurtT=0;
   G.time=0;G.kills=0;G.jaCount=0;G.shake=0;G.hitstop=0;G.lastAttackAt=-9;G.bossSpawned=false;
   G.camYaw=0;G.camPitch=.3;
   hero.grp.visible=true;hero.grp.rotation.set(0,P.ry,0);

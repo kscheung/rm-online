@@ -196,11 +196,17 @@ export function registerAttack(ja){
   return ja?1.5:1;
 }
 export function tryJump(){
+  if(P.saberT>0&&P.grounded)return; /* 揮劍硬值期間唔跳得，硬值完先恢復 */
   if(P.grounded&&!P.dead){P.vy=8.8;P.grounded=false;SFX.jump();
     spawnParticles(P.x,.15,P.z,8,0xbfe9ff,2.4,.4,.8,4,1)}
 }
 export function tryDash(){
   if(P.dashCd>0||P.dead)return;
+  /* 揮劍硬值：前搖/揮擊唔取消得，後搖尾段（剩 <=.18s）dash 取消 */
+  if(P.saberT>0&&ANIM.skillKind!=="lunge"){
+    if(P.saberT>.18)return;
+    P.saberT=0;P.saberBuffer=false;
+  }
   if(!P.grounded&&P.airDashed)return;
   var mi=moveInput(),dx,dz;
   if(mi.len>.15){
@@ -428,18 +434,26 @@ export function fireBuster(lv){
   P.vx-=Math.sin(P.ry)*(lv===2?3.2:lv===1?1.4:.5);
   P.vz-=Math.cos(P.ry)*(lv===2?3.2:lv===1?1.4:.5);
 }
+/* 揮劍硬值（自然）：每段前搖/揮擊/後搖總時長，地面原地唔郁、
+   面向鎖定；後搖尾段（剩 <=.18s）㩒攻擊入緩衝，剩 .14s 接下一段；
+   dash 後搖尾段取消。空中揮劍保留慣性、唔加移動輸入。 */
+export var SABER_DUR=[.42,.42,.58];
 export function trySaber(){
-  if(G.mode!=="playing"||P.dead||P.saberCd>0)return;
+  if(G.mode!=="playing"||P.dead)return;
+  if(P.saberT>0){ /* 硬值中：後搖尾段先入緩衝，太早㩒唔儲 */
+    if(P.saberT<=.18&&ANIM.skillKind!=="lunge")P.saberBuffer=true;
+    return;
+  }
+  if(P.saberCd>0)return;
   if(P.charging){P.charging=false;P.chargeT=0}
   var ja=isJustAttack(),mult=registerAttack(ja);
   var stage=P.saberStage;P.saberStage=(P.saberStage+1)%3;
-  P.saberCd=.36;P.saberT=.34;P.attackAnimT=.34;ANIM.skillKind=null;
-  P.ry=facingTarget();
-  hero.refs.blade.visible=true;hero.refs.bladeCore.visible=true;
+  P.saberDur=SABER_DUR[stage];P.saberT=P.saberDur;P.attackAnimT=P.saberDur;
+  P.saberCd=0;P.saberBuffer=false;P.saberAir=!P.grounded;ANIM.skillKind=null;
+  P.ry=facingTarget();P.saberRy=P.ry;
+  if(P.grounded){P.vx=0;P.vz=0} /* 地面原地揮，唔再 lunge 前衝 */
   spawnArc(P.x,P.y,P.z,P.ry,stage);
   SFX.saber(stage);
-  /* lunge */
-  P.vx+=Math.sin(P.ry)*(stage===2?7:4.5);P.vz+=Math.cos(P.ry)*(stage===2?7:4.5);
   var atk=currentWeaponAttack()||[19,21,32];
   var dmg=atk[stage]*mult,hitAny=false;
   enemies.forEach(function(e){
@@ -533,8 +547,8 @@ function castSpin(sk){
   if(!spendWE(sk.cost))return;
   var ja=isJustAttack(),mult=registerAttack(ja);
   P.ry=facingTarget();
-  P.saberCd=.55;P.saberT=.34;P.attackAnimT=.4;P.saberStage=1;ANIM.skillKind="spin";
-  hero.refs.blade.visible=true;hero.refs.bladeCore.visible=true;
+  P.saberCd=.55;P.saberDur=.5;P.saberT=.5;P.attackAnimT=.5;P.saberStage=1;ANIM.skillKind="spin";
+  P.saberRy=P.ry;P.saberAir=!P.grounded;if(P.grounded){P.vx=0;P.vz=0}
   spawnArc(P.x,P.y,P.z,P.ry,3);
   SFX.saber(2);
   var dmg=26*mult,hitAny=false;
@@ -547,7 +561,7 @@ function castSpin(sk){
   });
   barrels.forEach(function(b){if(b.alive&&Math.hypot(b.x-P.x,b.z-P.z)<4.2)damageBarrel(b,dmg)});
   if(hitAny){P.we=clamp(P.we+6,0,P.maxWe);G.hitstop=Math.max(G.hitstop,.05);G.shake=Math.max(G.shake,.16)}
-  spawnParticles(P.x,P.y+1.6,P.z,26,0x51ff8a,6,.45,1.1,0,0);
+  spawnParticles(P.x,P.y+1.6,P.z,26,(currentWeaponItem()||{}).color||0x19e8ff,6,.45,1.1,0,0);
   updateHUD(true);
 }
 /* 突進斬：向前突進 + 前方扇形判定（ry ±1.0rad，距離 4.0+e.r），
@@ -558,8 +572,7 @@ function castLunge(sk){
   if(!spendWE(sk.cost))return;
   var ja=isJustAttack(),mult=registerAttack(ja);
   P.ry=facingTarget();
-  P.saberCd=.5;P.saberT=.34;P.attackAnimT=.4;P.saberStage=0;ANIM.skillKind="lunge";
-  hero.refs.blade.visible=true;hero.refs.bladeCore.visible=true;
+  P.saberCd=.5;P.saberDur=.4;P.saberT=.4;P.attackAnimT=.4;P.saberStage=0;ANIM.skillKind="lunge";P.saberRy=P.ry;
   spawnArc(P.x,P.y,P.z,P.ry,2);
   SFX.saber(1);SFX.dash();
   P.vx=Math.sin(P.ry)*17;P.vz=Math.cos(P.ry)*17;
@@ -586,6 +599,7 @@ function castLunge(sk){
 /* 切換武器 palette（Tab / Z / 滾輪 / 手機切換掣） */
 export function trySwitchPalette(dir){
   if(G.mode!=="playing"&&G.mode!=="lobby")return;
+  if(P.saberT>0)return; /* 揮劍硬值期間唔換武器 */
   if(P.charging){P.charging=false;P.chargeT=0;P.chargeLv=0;mouseChargeHeld=false}
   var idx=switchPalette(dir||1);refreshHeroGear();
   var w=currentWeaponItem();
@@ -596,6 +610,7 @@ export function trySwitchPalette(dir){
 }
 export function tryPaletteIndex(idx){
   if(G.mode!=="playing"&&G.mode!=="lobby")return;
+  if(P.saberT>0)return;
   if(setActivePalette(idx)){refreshHeroGear();
     var w=currentWeaponItem();
     SFX.ja();
@@ -651,7 +666,10 @@ export function updatePlayer(dt){
   P.dashCd=Math.max(0,P.dashCd-dt);P.saberCd=Math.max(0,P.saberCd-dt);
   P.iframes=Math.max(0,P.iframes-dt);P.hurtT=Math.max(0,P.hurtT-dt);
   P.attackAnimT=Math.max(0,P.attackAnimT-dt);P.saberT=Math.max(0,P.saberT-dt);
-  if(P.saberT<=0){hero.refs.blade.visible=false;hero.refs.bladeCore.visible=false}
+  /* 連擊緩衝：後搖尾段接下一段，唔使等硬值完全完 */
+  if(P.saberBuffer&&P.saberT<=.14&&G.mode==="playing"&&!P.dead){
+    P.saberBuffer=false;P.saberT=0;trySaber();
+  }
   var mi=moveInput();
   var sin=Math.sin(G.camYaw),cos=Math.cos(G.camYaw);
   var wx=cos*mi.x+sin*mi.z, wz=-sin*mi.x+cos*mi.z;
@@ -661,6 +679,9 @@ export function updatePlayer(dt){
     P.vx=P.dashDx*19;P.vz=P.dashDz*19;
     spawnGhost(P.x,P.y,P.z,P.ry);
     if(P.dashT<=0&&!REDUCED)$("speedlines").style.opacity=0;
+  }else if(P.saberT>0&&ANIM.skillKind!=="lunge"){
+    /* 揮劍硬值鎖移動：地面原地（速度清零），空中保留慣性唔加輸入 */
+    if(P.grounded||!P.saberAir){P.vx=0;P.vz=0}
   }else{
     var accel=P.grounded?11:5.5;
     P.vx=lerp(P.vx,wx*speed,Math.min(1,accel*dt));
@@ -717,9 +738,11 @@ export function updatePlayer(dt){
   /* facing */
   var hSpeed=Math.hypot(P.vx,P.vz);
   var wantRy=null;
-  if(P.charging||P.attackAnimT>0||(G.autoAim&&G.autoAimTarget))wantRy=facingTarget();
+  if(P.saberT>0&&ANIM.skillKind!=="lunge")wantRy=P.saberRy; /* 揮劍面向鎖定 */
+  else if(P.charging||P.attackAnimT>0||(G.autoAim&&G.autoAimTarget))wantRy=facingTarget();
   else if(mi.len>.15&&P.dashT<=0)wantRy=Math.atan2(wx,wz);
   if(wantRy!==null)P.ry+=angDiff(wantRy,P.ry)*Math.min(1,dt*16);
+  if(P.saberT>0&&ANIM.skillKind!=="lunge")P.ry=P.saberRy;
   /* charging */
   if(P.charging){
     P.chargeT+=dt;
@@ -786,6 +809,7 @@ export function animateHero(dt,hSpeed,moveLen){
       saberStage:P.saberStage,skillKind:ANIM.skillKind,
       attackAnimT:P.attackAnimT,charging:P.charging,chargeLv:P.chargeLv,hurtT:P.hurtT,
       grounded:P.grounded,vy:P.vy,hSpeed:hSpeed||0,
+      saberActive:currentWeaponType()==="saber",
       aimYawOff:aimYawOff,aimPitch:aimPitch}))return;
   var r=hero.refs,t=G.animTime; /* animTime 跟遊戲時間倍率行，慢動作連待機呼吸一齊慢 */
   dt=clamp(dt,0,.05); /* 首幀 rAF timestamp 可能細過 performance.now，負 dt 會令指數阻尼爆炸 */
@@ -1026,7 +1050,7 @@ function mixPose(dst,src,w){
    .55-1 收勢 overshoot 回彈。斬擊中心（prog≈.38）arm/chest
    角度同舊版對齊（armX≈-1.25、chestY≈0），斬弧唔使改。 */
 function saberPose(){
-  var prog=clamp(1-P.saberT/.34,0,1);
+  var prog=clamp(1-P.saberT/(P.saberDur||.42),0,1);
   var st=(P.saberStage+2)%3;
   var wind=sstep(0,.15,prog),slash=sstep(.15,.63,prog),follow=sstep(.63,1,prog);
   var p={};

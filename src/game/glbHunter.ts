@@ -84,6 +84,8 @@ var saberGraceT = 0, lastSaberClip = null;
 var aimBones = null;      /* 瞄準修正用骨（setupModel 時 cache） */
 var aimW = 0;             /* 瞄準修正權重 0..1，平滑 blend in/out */
 var supportW = 0;         /* 原地雙手壓炮權重 0..1（企定射擊先入） */
+var saberRunW = 0;        /* 持劍跑姿修正權重 0..1（見 applySaberRunPose） */
+var saberHurtW = 0;       /* 持劍受傷姿勢修正權重 0..1（見 applySaberHurtPose） */
 var legBones = null;      /* idle 釘腳 IK 用腿骨（setupModel 時 cache） */
 var idleFootTargets = null; /* idle 平均站姿腳踝位（wrap 本地座標） */
 var idleHipsTarget = null;  /* idle 平均骨盆位（wrap 本地；蓄力抬返高度用） */
@@ -154,6 +156,12 @@ export function glbInfo() {
     }
     if (weaponRefs.busterRing && weaponRefs.busterRing.material)
       info.busterRingColor = '#' + weaponRefs.busterRing.material.color.getHexString();
+    info.saberRunW = +saberRunW.toFixed(3);
+    info.saberHurtW = +saberHurtW.toFixed(3);
+    if (weaponRefs.blade && weaponRefs.blade.material)
+      info.bladeColor = '#' + weaponRefs.blade.material.color.getHexString();
+    if (weaponRefs.bladeGlow && weaponRefs.bladeGlow.material)
+      info.bladeGlowColor = '#' + weaponRefs.bladeGlow.material.color.getHexString();
     info.saber = weaponMeasure(weaponRefs.hilt, 'mixamorigRightHand', 'mixamorigRightForeArm');
     var bb = new THREE.Box3().setFromObject(wrap);
     info.bboxMinY = +bb.min.y.toFixed(3);
@@ -163,6 +171,12 @@ export function glbInfo() {
     var fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(wq2); fwd.y = 0; fwd.normalize();
     var bq = new THREE.Quaternion(); weaponRefs.buster.getWorldQuaternion(bq);
     var bz = new THREE.Vector3(0, 0, 1).applyQuaternion(bq);
+    if (info.saber && info.saber.dir) {
+      var sd = new THREE.Vector3().fromArray(info.saber.dir);
+      info.saber.angleToForwardDeg = +(Math.acos(
+        THREE.MathUtils.clamp(sd.dot(fwd), -1, 1)) * 180 / Math.PI).toFixed(1);
+      info.saber.forwardDot = +sd.dot(fwd).toFixed(3);
+    }
     info.aimW = +aimW.toFixed(3);
     info.busterAngleToForwardDeg =
       +(Math.acos(THREE.MathUtils.clamp(bz.dot(fwd), -1, 1)) * 180 / Math.PI).toFixed(1);
@@ -309,21 +323,85 @@ export function glbInfo() {
   }
   return info;
 }
-/* 量度武器 +Z 軸同前臂方向嘅夾角（應該接近 0°，唔好 90° 錯） */
+/* 量度武器 +Z 軸同前臂方向嘅夾角（手炮取代前臂應該接近 0°；
+   光劍手握應該接近 90°）。光劍另量劍刃對拇指側握劍軸
+   （尾指骨 -> 食指骨）夾角，應該接近 0°，唔係手背側。 */
 function weaponMeasure(weaponGrp, handName, foreName) {
   if (!weaponGrp || !wrap) return null;
   var hand = findBone(wrap, handName), fore = findBone(wrap, foreName);
   if (!hand || !fore) return null;
   var hp = new THREE.Vector3(), fp = new THREE.Vector3();
   hand.getWorldPosition(hp); fore.getWorldPosition(fp);
-  var armDir = hp.sub(fp).normalize();
+  var armDir = hp.clone().sub(fp).normalize();
   var wq = new THREE.Quaternion(); weaponGrp.getWorldQuaternion(wq);
   var wz = new THREE.Vector3(0, 0, 1).applyQuaternion(wq);
   var wy = new THREE.Vector3(0, 1, 0).applyQuaternion(wq);
-  return {
+  var out = {
     angleToForearmDeg: +(Math.acos(THREE.MathUtils.clamp(wz.dot(armDir), -1, 1)) * 180 / Math.PI).toFixed(1),
-    finUpDot: +wy.y.toFixed(3), visible: weaponGrp.visible
+    finUpDot: +wy.y.toFixed(3), visible: weaponGrp.visible,
+    dir: [+wz.x.toFixed(3), +wz.y.toFixed(3), +wz.z.toFixed(3)]
   };
+  var idx = findBone(hand, 'mixamorigRightHandIndex1');
+  var pky = findBone(hand, 'mixamorigRightHandPinky1');
+  if (idx && pky) {
+    var ip = new THREE.Vector3(), pp = new THREE.Vector3();
+    idx.getWorldPosition(ip); pky.getWorldPosition(pp);
+    var thumbAxis = ip.sub(pp); /* 原始握劍軸，唔投影（手腕彎曲時
+      劍刃同前臂夾角自然偏離 90°，但同握劍軸保持對齊） */
+    if (thumbAxis.lengthSq() > 1e-8) {
+      thumbAxis.normalize();
+      out.angleToThumbAxisDeg = +(Math.acos(
+        THREE.MathUtils.clamp(wz.dot(thumbAxis), -1, 1)) * 180 / Math.PI).toFixed(1);
+      out.thumbAxis = [+thumbAxis.x.toFixed(3), +thumbAxis.y.toFixed(3),
+        +thumbAxis.z.toFixed(3)];
+    }
+  }
+  /* 劍柄 grp 原點 = 掌心 + 掌心法線 × .11（向掌內移，入手指
+     包住嗰邊；同 attachWeapon grip90 同一公式）。量度 inward
+     投影驗證成把劍入咗掌內，唔係浮手背外側；劍柄長度還原
+     最初原長 .34（本地 z=-.17..17，guard 前端 z=.205）。 */
+  var bases = ['Index1', 'Middle1', 'Ring1', 'Pinky1']
+    .map(function (n) { return findBone(hand, 'mixamorigRightHand' + n); })
+    .filter(Boolean);
+  if (bases.length === 4) {
+    var avg2 = new THREE.Vector3();
+    var basePos = bases.map(function (b) {
+      var p = new THREE.Vector3(); b.getWorldPosition(p); avg2.add(p); return p;
+    });
+    avg2.multiplyScalar(1 / bases.length);
+    var palm = hp.clone().add(avg2.sub(hp).multiplyScalar(.55));
+    var hiltC = new THREE.Vector3(); weaponGrp.getWorldPosition(hiltC);
+    out.palmCenter = [+palm.x.toFixed(3), +palm.y.toFixed(3), +palm.z.toFixed(3)];
+    out.hiltCenter = [+hiltC.x.toFixed(3), +hiltC.y.toFixed(3), +hiltC.z.toFixed(3)];
+    out.hiltToPalmDist = +hiltC.distanceTo(palm).toFixed(4);
+    var projAxis = function (pt) { return pt.clone().sub(palm).dot(wz); };
+    var tailW = weaponGrp.localToWorld(new THREE.Vector3(0, 0, -.17));
+    var blackFrontW = weaponGrp.localToWorld(new THREE.Vector3(0, 0, .17));
+    var guardW = weaponGrp.localToWorld(new THREE.Vector3(0, 0, .205));
+    /* 掌心法線（同 attachWeapon 同一計法：握劍軸 × 腕->指基，
+       拇指骨定符號指向掌側）；inwardProj = 劍柄原點沿法線
+       入掌幾多，正數 = 入咗掌內、唔係手背外側 */
+    var fingerDir2 = avg2.clone().normalize(); /* avg2 已係 .55×(指基平均-腕骨) 向量 */
+    var palmNormal2 = new THREE.Vector3()
+      .crossVectors(wz, fingerDir2).normalize();
+    var thumb2 = findBone(hand, 'mixamorigRightHandThumb1');
+    if (thumb2) {
+      var tp2 = new THREE.Vector3(); thumb2.getWorldPosition(tp2);
+      if (palmNormal2.dot(tp2.sub(palm)) < 0) palmNormal2.negate();
+    }
+    out.palmNormal = [+palmNormal2.x.toFixed(3), +palmNormal2.y.toFixed(3),
+      +palmNormal2.z.toFixed(3)];
+    out.inwardProj = +hiltC.clone().sub(palm).dot(palmNormal2).toFixed(4);
+    out.axisProj = {
+      pinky: +projAxis(basePos[3]).toFixed(3),
+      index: +projAxis(basePos[0]).toFixed(3),
+      hiltTail: +projAxis(tailW).toFixed(3),
+      blackFront: +projAxis(blackFrontW).toFixed(3),
+      guardFront: +projAxis(guardW).toFixed(3),
+      hiltLength: +(projAxis(blackFrontW) - projAxis(tailW)).toFixed(3)
+    };
+  }
+  return out;
 }
 function findBone(root, runtimeName) {
   /* Three 載入 GLB 會剝走骨名冒號：mixamorig:Hips -> mixamorigHips；
@@ -404,17 +482,43 @@ function toonify(root) {
 /* ---------- 武器掛手骨 ----------
    Mixamo 揮劍/射擊 clip 都係右手持械，所以 GLB 版手炮同光劍
    都掛右手、跟 palette 顯示其中一件（程序版係雙手各一，唔郁）。
-   方向：rest pose 量度前臂方向（肘->腕）做武器 +Z（炮管/劍刃），
-   世界 up 正交化做 +Y（炮身頂部向上）；唔靠估骨嘅本地軸，
+   方向：rest pose 量度前臂方向（肘->腕）；手炮 +Z 沿前臂（取代
+   前臂），光劍 grip90 劍刃 +Z 沿握劍軸由拳頭拇指側伸出、
+   垂直前臂（手握，唔係手背側）；世界 up 正交化做 +Y
+   （炮身頂部向上）。握劍軸由手指骨量度，唔靠估骨嘅本地軸，
    邊個角色/邊種 export 都對得返。武器世界尺寸保持程序版大小
    （除返骨嘅世界 scale）。 */
-function attachWeapon(hand, fore, built, name, forwardOffset, sizeScale) {
+function attachWeapon(hand, fore, built, name, forwardOffset, sizeScale, grip90) {
   var hp = new THREE.Vector3(), fp = new THREE.Vector3();
   hand.getWorldPosition(hp); fore.getWorldPosition(fp);
-  var zAxis = hp.clone().sub(fp).normalize();           /* 武器 +Z = 前臂方向 */
+  var foreDir = hp.clone().sub(fp).normalize();          /* 肘->腕前臂方向 */
+  var zAxis;
+  if (grip90) {
+    /* 光劍手握：劍柄喺拳頭，劍刃同前臂成 90°，而且要繞前臂軸
+       轉啱方位——由拳頭拇指側伸出，唔係手背側。握劍軸即拳頭
+       隧道軸：尾指骨 -> 食指骨（食指/拇指嗰邊）。T-pose 掌心
+       向下，呢條軸指向角色前方；之前用世界 up，劍刃由手背
+       伸出（用戶指出唔啱）。手臂垂低待機時劍刃向前（拇指
+       方向），跑/揮劍跟手腕掃。冇手指骨先 fallback 角色前方。 */
+    var idx = findBone(hand, 'mixamorigRightHandIndex1');
+    var pky = findBone(hand, 'mixamorigRightHandPinky1');
+    if (idx && pky) {
+      var ip = new THREE.Vector3(), pp = new THREE.Vector3();
+      idx.getWorldPosition(ip); pky.getWorldPosition(pp);
+      zAxis = ip.sub(pp);
+    } else {
+      zAxis = new THREE.Vector3(0, 0, 1);                /* 角色前方 */
+    }
+    zAxis.addScaledVector(foreDir, -zAxis.dot(foreDir)); /* 對前臂正交化 = 90° */
+    if (zAxis.lengthSq() < .0001) zAxis.set(0, 0, 1)
+      .addScaledVector(foreDir, -foreDir.z);
+    zAxis.normalize();
+  } else {
+    zAxis = foreDir.clone();                             /* 手炮 +Z = 前臂方向 */
+  }
   var yAxis = new THREE.Vector3(0, 1, 0)
     .addScaledVector(zAxis, -zAxis.y).normalize();     /* up 正交化 */
-  if (yAxis.lengthSq() < .01) yAxis.set(0, 0, 1);       /* 前臂直指上/下嘅極端情況 */
+  if (yAxis.lengthSq() < .01) yAxis.set(0, 0, 1);       /* 武器軸直指上/下嘅極端情況 */
   var xAxis = new THREE.Vector3().crossVectors(yAxis, zAxis).normalize();
   yAxis = new THREE.Vector3().crossVectors(zAxis, xAxis).normalize();
   var desired = new THREE.Quaternion()
@@ -426,7 +530,38 @@ function attachWeapon(hand, fore, built, name, forwardOffset, sizeScale) {
   grp.name = name;
   grp.scale.setScalar((sizeScale || 1) / s);
   grp.quaternion.copy(handQuat.clone().invert().multiply(desired));
-  grp.position.copy(zAxis.multiplyScalar(forwardOffset / s)
+  /* 偏移：手炮沿前臂推；光劍唔係長度問題，係內外位置——
+     劍柄最初原長 .34（本地 z=-.17..17，guard .135..205），成把
+     劍沿掌心法線向掌內移，入手指包住嗰邊，唔好浮喺手背
+     外側穿出。掌心由四指基節骨平均同腕骨之間定（55%）；
+     掌心法線 = 握劍軸 × 腕->指基方向，符號用拇指骨位置定
+     （拇指喺掌側嗰邊）。方向唔郁。
+     冇手指骨先 fallback 沿前臂推 forwardOffset。 */
+  var offsetW = null;
+  if (grip90) {
+    var fingerBases = ['Index1', 'Middle1', 'Ring1', 'Pinky1']
+      .map(function (n) { return findBone(hand, 'mixamorigRightHand' + n); })
+      .filter(Boolean);
+    if (fingerBases.length === 4) {
+      var avg = new THREE.Vector3();
+      fingerBases.forEach(function (b) {
+        var p = new THREE.Vector3(); b.getWorldPosition(p); avg.add(p);
+      });
+      avg.multiplyScalar(1 / fingerBases.length);
+      var palmC = hp.clone().add(avg.clone().sub(hp).multiplyScalar(.55));
+      var fingerDir = avg.sub(hp).normalize();      /* 腕 -> 手指 */
+      var palmNormal = new THREE.Vector3()
+        .crossVectors(zAxis, fingerDir).normalize(); /* 掌心法線（待定符號） */
+      var thumb = findBone(hand, 'mixamorigRightHandThumb1');
+      if (thumb) {
+        var tp = new THREE.Vector3(); thumb.getWorldPosition(tp);
+        if (palmNormal.dot(tp.sub(palmC)) < 0) palmNormal.negate();
+      }
+      offsetW = palmC.sub(hp).addScaledVector(palmNormal, .11);
+    }
+  }
+  if (!offsetW) offsetW = foreDir.multiplyScalar(forwardOffset);
+  grp.position.copy(offsetW.multiplyScalar(1 / s)
     .applyQuaternion(handQuat.clone().invert()));
   hand.add(grp);
   return grp;
@@ -492,13 +627,18 @@ function attachWeapons(root) {
      muzzle 跟住縮，蓄力球一齊細返。 */
   attachWeapon(hand, fore, buster, 'glbBuster', .05, .68);
   var saber = buildSaberHilt();
-  attachWeapon(hand, fore, saber, 'glbSaber', .02);
+  /* 光劍手握 90°：劍柄中心入掌心（手指基節骨定掌心，見
+     attachWeapon）、劍刃垂直前臂由拇指側出（grip90）；
+     .10 只係冇手指骨時嘅 fallback 偏移（約掌心距腕骨） */
+  attachWeapon(hand, fore, saber, 'glbSaber', .10, 1, true);
   saber.refs.blade.name = 'glbBlade';
   saber.refs.bladeCore.name = 'glbBladeCore';
+  if (saber.refs.bladeGlow) saber.refs.bladeGlow.name = 'glbBladeGlow';
   buster.refs.busterRing.name = 'glbBusterRing';
   return {
     buster: buster.grp, hilt: saber.grp,
     blade: saber.refs.blade, bladeCore: saber.refs.bladeCore,
+    bladeGlow: saber.refs.bladeGlow,
     busterBody: buster.refs.busterBody, busterRing: buster.refs.busterRing,
     muzzle: buster.refs.muzzle,
     chargeOrb: buster.refs.chargeOrb, chargeHalo: buster.refs.chargeHalo
@@ -568,6 +708,9 @@ export function setGlbWeaponVisibility(weaponType) {
   var saber = weaponType === 'saber';
   weaponRefs.buster.visible = !saber;
   weaponRefs.hilt.visible = saber;
+  if (weaponRefs.blade) weaponRefs.blade.visible = saber;
+  if (weaponRefs.bladeCore) weaponRefs.bladeCore.visible = saber;
+  if (weaponRefs.bladeGlow) weaponRefs.bladeGlow.visible = saber;
   rightModelParts.forEach(function (o) { o.visible = saber; });
   if (!saber && wrap) {
     var fore = wrap.getObjectByName('glbGearForeR');
@@ -1064,7 +1207,9 @@ function setupModel(hero, gltf) {
      換 GLB 版，之後所有現有 code（劍刃顯示、炮口、蓄力球、
      applyHunterGear 裝甲開關+染色、武器換色）照舊行同一條路。 */
   if (hero.refs.hips) hero.refs.hips.visible = false;
-  ['buster', 'hilt', 'blade', 'bladeCore', 'busterBody', 'busterRing',
+  /* bladeGlow 唔好漏：漏咗 applyHunterGear 染嘅係程序版光暈，
+     GLB 熔爐光劍橙刃但光暈留青色（開背包預覽先跟返） */
+  ['buster', 'hilt', 'blade', 'bladeCore', 'bladeGlow', 'busterBody', 'busterRing',
    'muzzle', 'chargeOrb', 'chargeHalo'].forEach(function (k) {
     hero.refs[k] = weaponRefs[k];
   });
@@ -1401,6 +1546,66 @@ function airRestart(info) {
   return info.vy > AIR_BLEND_VY_HI && prevGrounded;
 }
 
+/* 持劍跑姿修正：run clip 右臂大幅前後擺，右手擺前嗰陣前臂
+   向前上、劍刃（拇指側、垂直前臂）就向後上掃入頭盔（量度
+   劍刃距頭骨最近 0.045，頭盔半徑約 .35，每圈穿一次；dash
+   回復入跑步都中）。握持唔郁（劍柄照喺掌心、拇指側出刃），
+   改跑姿：持劍地面跑步時右臂收去身體右側持劍——上臂向下
+   向外微後、前臂向前下，劍刃向前離頭。權重平滑入出，揮劍/
+   空中/停步即退返 clip 本身；受傷另有 applySaberHurtPose；dash
+   期間照套用，回復入跑步唔會有未修正嘅空窗。
+   量度（修正後）：跑步全圈劍刃距頭骨最近 .89、dash 回復
+   入跑步 .45（多相位），都大過頭盔半徑 .35，唔再穿頭盔。 */
+function applySaberRunPose(dt, info) {
+  /* dash（roll）期間照套用：roll 姿勢本身乾淨，但 dash 頭幾幀
+     crossfade 仲係跑姿，停套用劍刃即刻掃返入頭盔（量度 .226）；
+     權重亦唔好跌，跌咗返跑步 ramp 唔切（量度 .308）。 */
+  var target = info.saberActive && info.grounded && info.hSpeed > .9 &&
+    info.saberT <= 0 && info.hurtT <= 0 && !info.dead ? 1 : 0;
+  saberRunW += (target - saberRunW) *
+    (1 - Math.exp(-(target > saberRunW ? 7 : 10) * dt));
+  if (target === 0 && saberRunW < .001) saberRunW = 0;
+  applySaberSidePose(saberRunW, .9);
+}
+
+/* 持劍受傷姿勢修正：hurt clip 右臂向後上拗，劍刃（拇指側、
+   垂直前臂）掃入頭盔（量度劍刃距頭骨最近 0.03，頭盔半徑
+   約 .35，受傷 .4s 入面約 .22s 穿住）。握持唔郁，右臂同
+   跑姿修正一樣收去身體右側持劍，劍刃向前離頭。入權重要
+   快（hurt clip fade .07s，劍刃第 4 幀已穿入），出權重
+   慢啲平滑返 clip。dash/揮劍期間 hurt clip 本身俾嗰啲
+   clip 蓋過，唔套用，唔郁嗰啲姿勢。
+   量度（修正後）：企定/跑步中/空中受傷全程劍刃距頭骨最近
+   .502，大過頭盔半徑 .35，唔再穿頭盔。 */
+function applySaberHurtPose(dt, info) {
+  var target = info.saberActive && info.hurtT > 0 &&
+    info.saberT <= 0 && info.dashT <= 0 && !info.dead ? 1 : 0;
+  saberHurtW += (target - saberHurtW) *
+    (1 - Math.exp(-(target > saberHurtW ? 30 : 10) * dt));
+  if (target === 0 && saberHurtW < .001) saberHurtW = 0;
+  applySaberSidePose(saberHurtW, 1);
+}
+
+/* 右臂收右側持劍（跑姿/受傷共用）：上臂向下向外微後、
+   前臂向前下，劍刃向前離頭。weight 0..1。 */
+function applySaberSidePose(weight, strength) {
+  if (weight < .001 || !aimBones || !wrap) return;
+  wrap.updateMatrixWorld(true);
+  var wq = new THREE.Quaternion(); wrap.getWorldQuaternion(wq);
+  var fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(wq); fwd.y = 0;
+  if (fwd.lengthSq() < 1e-6) return;
+  fwd.normalize();
+  var up = new THREE.Vector3(0, 1, 0);
+  var right = new THREE.Vector3().crossVectors(fwd, up).normalize();
+  var w = strength * weight;
+  var upperDir = up.clone().multiplyScalar(-1)
+    .addScaledVector(right, .75).addScaledVector(fwd, -.3).normalize();
+  var foreDir = up.clone().multiplyScalar(-.4)
+    .addScaledVector(right, .65).addScaledVector(fwd, .35).normalize();
+  aimBoneDir(aimBones.rArm, aimBones.rFore, upperDir, w);
+  aimBoneDir(aimBones.rFore, aimBones.rHand, foreDir, w);
+}
+
 /* info 由 player.ts animateHero 傳入（現有狀態機嘅快照）；
    回傳 true = GLB 已處理今幀動作，程序 pose 唔使行。 */
 export function updateGlbHero(dt, info) {
@@ -1480,6 +1685,8 @@ export function updateGlbHero(dt, info) {
   var aiming = !info.dead && info.dashT <= 0 && info.saberT <= 0 &&
     info.hurtT <= 0 && (info.charging || info.attackAnimT > 0);
   applyAimPose(dt, info, aiming);
+  applySaberRunPose(dt, info);
+  applySaberHurtPose(dt, info);
   /* 原地壓炮釘腳：下身穩定嘅另一半——骨盆校正咗之後，雙腳
      釘去 idle 平均站姿，唔跟 shoot clip 左右移/扭。權重跟
      supportW 平滑入出；移動/空中 supportW=0 完全唔經呢度。 */
@@ -1535,6 +1742,7 @@ export function buildGlbPreview() {
     hilt: grp.getObjectByName('glbSaber'),
     blade: grp.getObjectByName('glbBlade'),
     bladeCore: grp.getObjectByName('glbBladeCore'),
+    bladeGlow: grp.getObjectByName('glbBladeGlow'),
     busterRing: grp.getObjectByName('glbBusterRing')
   };
   var previewMixer = new THREE.AnimationMixer(grp);

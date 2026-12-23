@@ -33,7 +33,7 @@ export var EQUIPMENT_CATALOG=[
     attack:[13,30,58],desc:"手炮 ・ 左鍵射擊，長按蓄力 2 級",
     source:"初始武器",starter:true},
   {id:"saber-basic",kind:"weapon",slot:null,weaponType:"saber",tier:1,
-    name:"基本光劍",icon:"⚔",shape:"saber",color:0x51ff8a,
+    name:"基本光劍",icon:"⚔",shape:"saber",color:0x19e8ff,
     attack:[19,21,32],desc:"光劍 ・ 左鍵三段連斬",
     source:"初始武器",starter:true},
   {id:"saber-furnace",kind:"weapon",slot:null,weaponType:"saber",tier:2,
